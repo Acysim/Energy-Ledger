@@ -134,8 +134,13 @@ struct Report {
     }
 
     static func learnedRate(for item: Entry, history: [Entry], since: Date = .distantPast) -> Double {
+        learning(for: item, history: history, since: since).rate
+    }
+
+    static func learning(for item: Entry, history: [Entry], since: Date) -> (rate: Double, count: Int, error: Double) {
         var rate = item.restore ? 17.0 : 18.0
-        guard item.activity != .sleep else { return rate }
+        var error = 0.0
+        guard item.activity != .sleep else { return (rate, 0, 0) }
         let days = Dictionary(grouping: history, by: \.day)
         let samples = days.values.flatMap { Report($0).lines }.filter {
             $0.entry.key == item.key && $0.entry.restore == item.restore && $0.entry.created > since && $0.entry.screen == nil
@@ -143,9 +148,11 @@ struct Report {
         let anchors = item.restore ? [7.5, 17, 29] : [9.0, 18, 32]
         for (index, line) in samples.enumerated() {
             let target = anchors[line.entry.tier - 1] / line.entry.multiplier(before: line.before)
-            rate += (index < 3 ? 0.30 : 0.18) * (target - rate)
+            let alpha = index < 3 ? 0.30 : 0.18
+            error += alpha * (abs(target - rate) - error)
+            rate += alpha * (target - rate)
             rate = min(item.restore ? 35 : 38, max(item.restore ? 5 : 6, rate))
         }
-        return rate
+        return (rate, samples.count, error)
     }
 }

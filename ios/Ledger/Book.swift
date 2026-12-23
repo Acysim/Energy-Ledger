@@ -71,6 +71,9 @@ struct ScreenRule: Codable, Identifiable {
     var name: String
     var mode: String
     var hourly: Double
+    var threshold = 3
+    var decay = 90
+    var flip = true
 
     func entry(start: Date, minutes: Int, cutoff: Int) -> Entry? {
         guard mode != "忽略", (1...1440).contains(minutes) else { return nil }
@@ -83,8 +86,8 @@ struct ScreenRule: Codable, Identifiable {
         for minute in 0..<minutes {
             let hour = Calendar.current.component(.hour, from: start.addingTimeInterval(Double(minute * 60)))
             if mode == "消耗" { credit -= 1 }
-            else if hour < 4 { credit -= 0.5 }
-            else if minute < 90 { credit += minute < 60 ? 1 : 0.5 }
+            else if hour < 4 { if flip { credit -= 0.5 } }
+            else if minute < decay { credit += minute < 60 ? 1 : 0.5 }
         }
         item.restore = credit >= 0
         item.rate = abs(credit) * hourly / Double(minutes)
@@ -104,7 +107,20 @@ struct Book: Codable {
     var rules = [ScreenRule(name: "哔哩哔哩", mode: "恢复", hourly: 12),
                  ScreenRule(name: "网易云音乐", mode: "恢复", hourly: 10),
                  ScreenRule(name: "微信", mode: "消耗", hourly: 15),
-                 ScreenRule(name: "抖音", mode: "消耗", hourly: 10)]
+                 ScreenRule(name: "抖音", mode: "消耗", hourly: 10),
+                 ScreenRule(name: "QQ 音乐", mode: "恢复", hourly: 10),
+                 ScreenRule(name: "小宇宙", mode: "恢复", hourly: 10),
+                 ScreenRule(name: "微信读书", mode: "恢复", hourly: 10),
+                 ScreenRule(name: "WPS", mode: "消耗", hourly: 18),
+                 ScreenRule(name: "钉钉", mode: "消耗", hourly: 16),
+                 ScreenRule(name: "飞书", mode: "消耗", hourly: 16),
+                 ScreenRule(name: "Notion", mode: "消耗", hourly: 16),
+                 ScreenRule(name: "百词斩", mode: "消耗", hourly: 15),
+                 ScreenRule(name: "王者荣耀", mode: "消耗", hourly: 20),
+                 ScreenRule(name: "和平精英", mode: "消耗", hourly: 20),
+                 ScreenRule(name: "金铲铲之战", mode: "消耗", hourly: 18),
+                 ScreenRule(name: "快手", mode: "消耗", hourly: 10),
+                 ScreenRule(name: "小红书", mode: "消耗", hourly: 9)]
 
     var active: [Template] { catalog.filter { !$0.archived } }
     func day(_ date: Date) -> Date { Entry.logicalDay(date, cutoff: cutoff) }
@@ -186,6 +202,13 @@ private struct AndroidBackup: Decodable {
         let custom_fallback_lines: [String]
         let raw_prompt_backup: String?
     }
+    struct Rule: Decodable {
+        let package_name, app_label, default_polarity: String
+        let default_rate_per_hour: Double
+        let overtime_decay_min, min_threshold_min: Int?
+        let late_night_flip_drain, is_ignored, auto_import_enabled: Bool?
+    }
+    let app_energy_rules: [Rule]?
     let schema_version: Int
     let user_profile: [Profile]
     let activities: [Preset]
@@ -214,6 +237,21 @@ private struct AndroidBackup: Decodable {
             byId[row.id] = t
             return t
         }
+        var names: [String: String] = [:]
+        if let rules = app_energy_rules {
+            b.rules = []
+            var used = Set<String>()
+            for r in rules {
+                let name = used.insert(r.app_label).inserted ? r.app_label : r.package_name
+                names[r.package_name] = name
+                let ignored = r.is_ignored == true || r.auto_import_enabled == false
+                let mode = ignored ? "忽略" : (r.default_polarity == "restore" ? "恢复" : "消耗")
+                b.rules.append(ScreenRule(name: name, mode: mode, hourly: r.default_rate_per_hour,
+                                          threshold: max(1, r.min_threshold_min ?? 3),
+                                          decay: max(1, r.overtime_decay_min ?? 90),
+                                          flip: r.late_night_flip_drain ?? true))
+            }
+        }
         for row in energy_logs where !row.is_deleted {
             guard var t = byId[row.activity_id], let id = UUID(uuidString: row.id),
                   ["drain","restore"].contains(row.polarity) else { throw CocoaError(.fileReadCorruptFile) }
@@ -230,7 +268,7 @@ private struct AndroidBackup: Decodable {
             e.scale = b.baseScale
             e.rate = row.used_rate_per_hour
             if t.kind == .sleep { e.wake = end }
-            if row.source == "auto_screen_time" { e.screen = row.package_name ?? t.name }
+            if row.source == "auto_screen_time" { e.screen = names[row.package_name ?? ""] ?? row.package_name ?? t.name }
             b.entries.append(e)
         }
         if let p = companion_profile?.first {
@@ -287,6 +325,14 @@ enum LocalParser {
             let alias = book.active.filter { $0.id == $0.kind.id && (aliases[$0.kind] ?? []).contains(where: part.contains) }
             guard let t = options.max(by: { $0.name.count < $1.name.count }) ?? alias.first(where: { $0.kind == .math }) ?? alias.first else { continue }
             var phrase = part.replacingOccurrences(of: "半个小时", with: "30分钟").replacingOccurrences(of: "半小时", with: "30分钟")
+            let digits = ["零","一","二","三","四","五","六","七","八","九"]
+            for tens in (1...9).reversed() {
+                let prefix = (tens == 1 ? "" : digits[tens]) + "十"
+                for ones in (0...9).reversed() {
+                    let word = prefix + (ones == 0 ? "" : digits[ones])
+                    phrase = phrase.replacingOccurrences(of: word, with: String(10 * tens + ones))
+                }
+            }
             for (i, word) in ["零","一","二","三","四","五","六","七","八","九","十","两"].enumerated() {
                 phrase = phrase.replacingOccurrences(of: word, with: String(i == 11 ? 2 : i))
             }

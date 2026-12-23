@@ -115,7 +115,9 @@ struct ActivityEditor: View {
     func rate(_ restore: Bool) -> String {
         var row = t.draft(ending: .now, cutoff: ledger.book.cutoff)
         row.restore = restore
-        return String(format: "%.2f", ledger.book.learned(row))
+        let stats = Report.learning(for: row, history: ledger.entries, since: ledger.book.resets[row.key] ?? .distantPast)
+        let confidence = stats.count < 3 ? "低" : (stats.count >= 10 && stats.error <= (restore ? 17 : 18) * 0.25 ? "高" : "中")
+        return String(format: "%.2f · %d 笔 · 误差 %.2f · 置信度 %@", stats.rate, stats.count, stats.error, confidence)
     }
 }
 
@@ -146,6 +148,20 @@ struct Rhythm: View {
                 Text("消耗").foregroundStyle(.pink)
                 Text("恢复").foregroundStyle(.teal)
             }.font(.caption)
+            if let sleep = report.sleep {
+                DisclosureGroup("主睡眠 · \(sleep.minutes) 分钟") {
+                    LabeledContent("入睡", value: sleep.start.formatted(date: .abbreviated, time: .shortened))
+                    LabeledContent("醒来", value: sleep.end.formatted(date: .abbreviated, time: .shortened))
+                    let gap = max(0, Int(sleep.end.timeIntervalSince(sleep.start) / 60) - sleep.minutes)
+                    LabeledContent("时段内未计入时间", value: "\(gap) 分钟")
+                    let since = Calendar.current.date(byAdding: .day, value: -7, to: day) ?? day
+                    let nights = ledger.entries.filter { $0.activity == .sleep && $0.day >= since && $0.day < day }
+                    let values = Dictionary(grouping: nights, by: \.day).values.compactMap { Report($0).sleep?.minutes }
+                    if !values.isEmpty {
+                        LabeledContent("前七天平均", value: "\(values.reduce(0,+) / values.count) 分钟")
+                    }
+                }
+            }
             if !totals.isEmpty {
                 DisclosureGroup("屏幕时间 · \(totals.values.reduce(0,+)) 分钟") {
                     ForEach(totals.keys.sorted { totals[$0, default: 0] > totals[$1, default: 0] }, id: \.self) { name in
@@ -168,7 +184,7 @@ struct Analysis: View {
         let key = Book.key(day)
         Section("睡前校准 · 估算剩余精力") {
             Picker("体感", selection: Binding(get: { ledger.book.feedback[key] ?? 2 }, set: { answer in
-                ledger.update {  $0.feedback[key] = answer == 2 ? nil : answer }
+                ledger.update { $0.feedback[key] = answer == 2 ? nil : answer }
             })) {
                 Text("偏高").tag(1)
                 Text("刚好").tag(0)
@@ -181,7 +197,7 @@ struct Analysis: View {
         Section("今日分析 · \(report.lines.count) 笔") {
             Text("01  精力去向\n" + (top.map { "单笔消耗最高的是\($0.entry.title)，共 \(Int(-$0.delta.rounded())) 点。" } ?? "暂无消耗记录。"))
             Text("02  恢复情况\n恢复覆盖率 \(coverage)。" + (report.energy < 35 ? "日末余量较低。" : "目前还有一些余量。"))
-            Text("03  明日安排\n" + ((top?.entry.minutes ?? 0) > 90 ? "尝试拆分最长的任务，中间留一段休息。" : "在主要任务后预留一段散步或放松时间。"))
+            Text("03  明日安排\n" + ((top?.entry.minutes ?? 0) > 90 ? "尝试拆分消耗最高的任务，中间留一段休息。" : "在主要任务后预留一段散步或放松时间。"))
             Text("04  数据可信度\n" + (report.sleep == nil ? "缺少主睡眠，按默认上限计算。" : "已计入主睡眠。漏记的活动仍会影响估算。"))
             AIComment(report: report, detailed: true)
         }

@@ -111,7 +111,15 @@ struct AI {
             default: break
             }
         }
-        let json = try await request("chat/completions", body: body)
+        let json: [String: Any]
+        do {
+            json = try await request("chat/completions", body: body)
+        } catch let error as ServiceError where (error.reason.contains("HTTP 400") || error.reason.contains("HTTP 422")) &&
+            (body["thinking"] != nil || body["enable_thinking"] != nil) {
+            body.removeValue(forKey: "thinking")
+            body.removeValue(forKey: "enable_thinking")
+            json = try await request("chat/completions", body: body)
+        }
         guard let choices = json["choices"] as? [[String: Any]], let message = choices.first?["message"] as? [String: Any],
               let content = message["content"] as? String, !content.isEmpty else { throw ServiceError("未收到有效回复。") }
         return content
@@ -192,7 +200,12 @@ struct PersonaView: View {
                         }
                     }
                 }
-            if person.avatar != nil { Button("移除头像") { person.avatar = nil } }
+            if let bytes = person.avatar, let image = UIImage(data: bytes) {
+                HStack {
+                    Image(uiImage: image).resizable().scaledToFill().frame(width: 60, height: 60).clipShape(Circle())
+                    Button("移除头像") { person.avatar = nil }
+                }
+            }
             Section("粘贴人设") {
                 TextField("原始设定", text: $person.raw, axis: .vertical)
                 Button("发送原始设定给 AI 并解析") {
@@ -270,6 +283,7 @@ struct AIComment: View {
     let report: Report
     let detailed: Bool
     @State private var message = ""
+    @State private var responseContext = ""
     @State private var busy = false
     private var summary: String {
         let lines = report.lines.filter { $0.entry.activity != .sleep }.map {
@@ -283,6 +297,7 @@ struct AIComment: View {
         VStack(alignment: .leading) {
             Button(detailed ? "AI 四段点评" : "AI 换一句") {
                 busy = true
+                responseContext = context
                 let task = detailed ? "按去向、问题、调整、可信度四段分析。不要编造记录。" : "只给一句简短状态提醒。"
                 Task {
                     defer { busy = false }
@@ -291,7 +306,7 @@ struct AIComment: View {
                 }
             }.buttonStyle(.borderless).disabled(busy)
             if busy { ProgressView() }
-            if !message.isEmpty { Text(message).textSelection(.enabled) }
+            if !message.isEmpty && responseContext == context { Text(message).textSelection(.enabled) }
         }.onChange(of: context) { _, _ in message = "" }
     }
 }

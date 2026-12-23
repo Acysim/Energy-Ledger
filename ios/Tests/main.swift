@@ -70,6 +70,8 @@ precondition(!midnight.restore)
 near(midnight.rate, 6)
 let android = """
 {"schema_version":5,"user_profile":[{"day_cutoff_minutes":120,"global_drain_scale":1.03}],
+"app_energy_rules":[{"package_name":"org.demo","app_label":"阅读器","default_polarity":"restore","default_rate_per_hour":10,
+"min_threshold_min":7,"overtime_decay_min":60,"late_night_flip_drain":false}],
 "activities":[{"id":"a","name":"阅读","code":"read","default_duration_min":60,"sort_order":1,
 "default_polarity":"drain","is_dual_attribute":false,"is_archived":false,"mental_weight":0.8,"physical_weight":0.05}],
 "energy_logs":[{"id":"1493f04d-8718-4faa-a279-c8252e6da720","activity_id":"a","activity_name_snapshot":"看书",
@@ -81,3 +83,13 @@ precondition(imported.entries.first?.title == "看书" && imported.cutoff == 120
 near(imported.entries[0].start.timeIntervalSince1970, 1700000000)
 near(Report(imported.entries).drain, 9.27)
 print("Migration, calibration, sleep, screen and batch checks passed")
+precondition(imported.rules.first?.threshold == 7 && imported.rules.first?.flip == false)
+let clockText = LocalParser.parse("下午三点散步三十五分钟", day: date, book: book)
+precondition(clockText.first?.minutes == 35 && calendar.component(.hour, from: clockText[0].start) == 15)
+let stats = Report.learning(for: parsed[0], history: book.entries, since: .distantPast)
+precondition(stats.count == 1 && stats.error > 0)
+near(stats.rate, book.learned(parsed[0]))
+var invalid = book
+invalid.entries.append(book.entries[0])
+let corrupt = try JSONEncoder().encode(invalid)
+precondition((try? Book.decode(corrupt)) == nil)

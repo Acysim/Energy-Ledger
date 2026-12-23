@@ -124,6 +124,9 @@ struct Dashboard: View {
                         Button("今天") { day = today }.buttonStyle(.borderless)
                     }
                     Summary(report: report)
+                    if day == today && report.sleep == nil && !ledger.locked {
+                        SleepSuggestion(day: day)
+                    }
                     CompanionBubble(report: report)
                     Rhythm(report: report, day: day)
                     Section("速记") {
@@ -180,10 +183,16 @@ struct Dashboard: View {
                         }
                         Button("从文件恢复") { importing = true }
                     }.disabled(ledger.locked)
+                    Section("版本与更新") {
+                        LabeledContent("精力账本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "iOS")
+                        Link("查看 iOS 构建", destination: URL(string: "https://github.com/Acysim/Energy-Ledger/actions/workflows/ios.yml")!)
+                        Text("更新前请先导出备份。下载未签名 IPA 后，使用相同的签名身份和应用标识符安装。").font(.footnote)
+                    }
                     Section("记账规则") {
                         Text("换日时间可调整，已保存的记录保留原换日规则。主睡眠按醒来时间归属，其他活动按开始时间归属。")
                         Text("三档体感用于调整下次记账的费率。已记录的活动保留当时的费率。")
-                        Text("数据保存在本机。支持恢复 iOS 备份和导入 Android v3–5 账本，导出文件为明文，请妥善保管。")
+                        Text("导入将替换账本和人设。Android 历史报告、任务和学习事件不会迁移，历史分数按导入的全局系数重算。")
+                    Text("数据保存在本机。支持恢复 iOS 备份和导入 Android v3–5 账本，导出文件为明文，请妥善保管。")
                     }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person") }
@@ -194,7 +203,7 @@ struct Dashboard: View {
         .onChange(of: phase) { _, value in if value == .active { refresh() } }
         .sheet(item: $draft) { item in
             Editor(item: item) { saved in
-                if ledger.save(saved) { day = saved.day; draft = nil }
+                if ledger.save(saved) { day = min(saved.day, today); draft = nil }
             }
         }
         .confirmationDialog("删除这条记录？", isPresented: showing($deleting), titleVisibility: .visible,
