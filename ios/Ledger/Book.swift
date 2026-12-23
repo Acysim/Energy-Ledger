@@ -10,6 +10,8 @@ struct Template: Codable, Identifiable, Equatable {
     var mental: Double
     var physical: Double
     var archived = false
+    var pinned: Bool?
+    var isPinned: Bool { pinned ?? (Activity.allCases.prefix(6).contains(kind) && id == kind.id) }
 
     init(_ kind: Activity) {
         self.kind = kind
@@ -123,6 +125,8 @@ struct Book: Codable {
                  ScreenRule(name: "小红书", mode: "消耗", hourly: 9)]
 
     var active: [Template] { catalog.filter { !$0.archived } }
+    var quick: [Template] { Array(active.filter(\.isPinned).prefix(6)) }
+
     func day(_ date: Date) -> Date { Entry.logicalDay(date, cutoff: cutoff) }
     static func key(_ date: Date) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
@@ -188,6 +192,7 @@ private struct AndroidBackup: Decodable {
         let id, code, name, default_polarity: String
         let default_duration_min, sort_order: Int
         let is_dual_attribute, is_archived: Bool
+        let is_pinned_quick: Bool?
         let mental_weight, physical_weight: Double
     }
     struct Log: Decodable {
@@ -231,6 +236,7 @@ private struct AndroidBackup: Decodable {
             t.restore = row.default_polarity == "restore"
             t.dual = row.is_dual_attribute
             t.archived = row.is_archived
+            t.pinned = row.is_pinned_quick
             t.mental = row.mental_weight
             t.physical = row.physical_weight
             guard t.valid else { throw CocoaError(.fileReadCorruptFile) }

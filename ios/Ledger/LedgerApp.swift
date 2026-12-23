@@ -74,7 +74,7 @@ struct LedgerApp: App {
     @StateObject private var ledger = Ledger.shared
     var body: some Scene {
         WindowGroup {
-            Dashboard().environmentObject(ledger).tint(.pink)
+            Dashboard().environmentObject(ledger).tint(Palette.pink).environment(\.locale, Locale(identifier: "zh_CN"))
         }
     }
 }
@@ -98,80 +98,19 @@ struct Dashboard: View {
         today = current
     }
 
-    private func add(_ template: Template) {
-        let activity = template.kind
-        let calendar = Calendar.current
-        let hour = activity == .sleep ? 8 : 12
-        let reference = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day)!
-        let now = Date.now
-        var item = template.draft(ending: day == today && (activity != .sleep || now < reference) ? now : reference, cutoff: ledger.book.cutoff)
-        if item.day != day {
-            item.start = calendar.date(bySettingHour: ledger.book.cutoff / 60, minute: ledger.book.cutoff % 60, second: 0, of: day)!
-        }
-        draft = item
-    }
-
     var body: some View {
-        let report = Report(ledger.entries.filter { $0.day == day })
         TabView {
             NavigationStack {
-                List {
-                    if ledger.locked { Text("账本读取失败，请解锁设备并重新打开。").foregroundStyle(.red) }
-                    HStack {
-                        DatePicker("账本日期", selection: $day, in: ...today, displayedComponents: .date)
-                            .labelsHidden().onChange(of: day) { _, date in day = Calendar.current.startOfDay(for: date) }
-                        Spacer()
-                        Button("今天") { day = today }.buttonStyle(.borderless)
-                    }
-                    Summary(report: report)
-                    if day == today && report.sleep == nil && !ledger.locked {
-                        SleepSuggestion(day: day)
-                    }
-                    CompanionBubble(report: report)
-                    Rhythm(report: report, day: day)
-                    Section("速记") {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 93))], spacing: 12) {
-                            ForEach(ledger.book.active) { activity in
-                                Button { add(activity) } label: {
-                                    VStack(spacing: 6) {
-                                        Image(systemName: activity.kind.preset.icon).font(.title3)
-                                        Text(activity.name).font(.caption).lineLimit(1).minimumScaleFactor(0.75)
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 62)
-                                    .background((activity.restore ? Color.teal : Color.pink).opacity(0.09),
-                                                in: RoundedRectangle(cornerRadius: 14))
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(activity.restore ? Color.teal : Color.pink)
-                            }
-                        }.disabled(ledger.locked)
-                    }
-                    Section("流水 · 点击编辑，左滑删除") {
-                        if report.lines.isEmpty { Text("还没有记录，试试从主睡眠开始。").foregroundStyle(.secondary) }
-                        ForEach(report.lines.reversed()) { line in
-                            Button { draft = line.entry } label: { Row(line: line) }
-                                .buttonStyle(.plain)
-                                .swipeActions {
-                                    Button("删除", role: .destructive) { deleting = line.entry }
-                                }
-                        }
-                    }
-                }
-                .navigationTitle("精力账本")
-                .toolbar {
-                    Button("撤销", systemImage: "arrow.uturn.backward") {
-                        if let previous = ledger.previous { ledger.replace(previous, undo: true) }
-                    }.disabled(ledger.previous == nil)
-                }
-            }.tabItem { Label("账本", systemImage: "bolt.fill") }
+                Home(day: $day, today: today, draft: $draft, deleting: $deleting)
+            }.tabItem { Label("首页", systemImage: "house.fill") }
 
             NavigationStack {
                 BatchView(day: day)
-            }.tabItem { Label("补录", systemImage: "square.and.pencil") }
+            }.tabItem { Label("补录", systemImage: "plus.circle.fill") }
 
             NavigationStack {
                 Review(entries: ledger.entries, day: day)
-            }.tabItem { Label("复盘", systemImage: "chart.bar") }
+            }.tabItem { Label("复盘", systemImage: "calendar") }
 
             NavigationStack {
                 Form {
@@ -192,10 +131,10 @@ struct Dashboard: View {
                         Text("换日时间可调整，已保存的记录保留原换日规则。主睡眠按醒来时间归属，其他活动按开始时间归属。")
                         Text("三档体感用于调整下次记账的费率。已记录的活动保留当时的费率。")
                         Text("导入将替换账本和人设。Android 历史报告、任务和学习事件不会迁移，历史分数按导入的全局系数重算。")
-                    Text("数据保存在本机。支持恢复 iOS 备份和导入 Android v3–5 账本，导出文件为明文，请妥善保管。")
+                        Text("数据保存在本机。支持恢复 iOS 备份和导入 Android v3–5 账本，导出文件为明文，请妥善保管。")
                     }
-                }.navigationTitle("我的")
-            }.tabItem { Label("我的", systemImage: "person") }
+                }.ledgerSurface().navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
+            }.tabItem { Label("我的", systemImage: "person.fill") }
         }
         .onAppear { refresh() }
         .onChange(of: ledger.book.cutoff) { _, _ in refresh() }

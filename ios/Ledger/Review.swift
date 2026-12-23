@@ -7,7 +7,7 @@ struct Row: View {
         let entry = line.entry
         HStack {
             Image(systemName: entry.activity.preset.icon).frame(width: 26)
-                .foregroundStyle(entry.restore ? Color.teal : Color.pink)
+                .foregroundStyle(entry.restore ? Palette.green : Palette.pink)
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title)
                 Text("\(entry.start, style: .time) · \(entry.minutes) 分钟").font(.caption).foregroundStyle(.secondary)
@@ -18,42 +18,9 @@ struct Row: View {
                 Text("睡眠").foregroundStyle(.secondary)
             } else {
                 Text(String(format: "%+.1f", line.delta)).monospacedDigit()
-                    .foregroundStyle(entry.restore ? Color.teal : Color.pink)
+                    .foregroundStyle(entry.restore ? Palette.green : Palette.pink)
             }
         }
-    }
-}
-
-struct Summary: View {
-    let report: Report
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(report.energy, format: .number.precision(.fractionLength(1)))
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold)).foregroundStyle(.pink)
-                Text("/ \(report.cap, specifier: "%.1f")").foregroundStyle(.secondary)
-                Spacer()
-                Label(report.sleep.map { "\($0.minutes / 60)时\($0.minutes % 60)分" } ?? "未记录",
-                      systemImage: "moon.stars.fill").font(.footnote)
-            }
-            ProgressView(value: report.energy, total: report.cap)
-            if !report.lines.isEmpty {
-                Chart {
-                    LineMark(x: .value("顺序", 0), y: .value("精力", report.cap))
-                    ForEach(Array(report.lines.enumerated()), id: \.element.id) { index, line in
-                        LineMark(x: .value("顺序", index + 1), y: .value("精力", line.after))
-                            .symbol(.circle)
-                    }
-                }
-                .chartYScale(domain: 0.0...100.0).chartXAxis(.hidden)
-                .foregroundStyle(.pink).frame(height: 120)
-            }
-            HStack {
-                Text("消耗 −\(report.drain, specifier: "%.1f")").foregroundStyle(.pink)
-                Spacer()
-                Text("恢复 +\(report.recovery, specifier: "%.1f")").foregroundStyle(.teal)
-            }.font(.subheadline.bold())
-        }.padding(.vertical, 6)
     }
 }
 
@@ -82,16 +49,47 @@ struct Review: View {
             }
             Section("最近七天 · 日末精力") {
                 ForEach(days.reversed(), id: \.self) { date in
-                    HStack {
+                    NavigationLink {
+                        List {
+                            let daily = Report(grouped[date] ?? [])
+                            Summary(report: daily)
+                            ForEach(daily.lines) { Row(line: $0) }
+                        }.ledgerSurface().navigationTitle(Book.key(date))
+                    } label: {
+                        HStack {
                         Text(date, format: .dateTime.month().day()).frame(width: 82, alignment: .leading)
                         if let rows = grouped[date] {
                             let energy = Report(rows).energy
                             ProgressView(value: energy, total: 100)
                             Text(energy, format: .number.precision(.fractionLength(1))).monospacedDigit()
                         } else { Text("未记录").foregroundStyle(.secondary) }
+                        }
                     }
                 }
             }
-        }.navigationTitle("复盘")
+        }.ledgerSurface().navigationTitle("复盘").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct DrainBreakdown: View {
+    let report: Report
+    var body: some View {
+        let totals = Dictionary(grouping: report.lines.filter { $0.delta < 0 }, by: {
+            $0.entry.screen == nil ? $0.entry.title : "屏幕使用"
+        }).mapValues { $0.reduce(0.0) { $0 - $1.delta } }
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(totals.keys.sorted { totals[$0, default: 0] > totals[$1, default: 0] }, id: \.self) { name in
+                let value = totals[name, default: 0]
+                let fraction = value / max(0.000001, report.drain)
+                VStack(spacing: 5) {
+                    HStack {
+                        Text(name).font(.subheadline)
+                        Spacer()
+                        Text("\(amount(fraction * 100))% · 约 \(amount(value)) 点").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ProgressView(value: min(1, fraction)).tint(Palette.pink)
+                }
+            }
+        }
     }
 }

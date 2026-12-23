@@ -177,7 +177,7 @@ struct AISettings: View {
                     dismiss()
                 } catch { status = error.localizedDescription }
             }.disabled(model.isEmpty && !secret.isEmpty)
-        }.navigationTitle("AI 服务")
+        }.ledgerSurface().navigationTitle("AI 服务")
     }
 }
 
@@ -190,6 +190,7 @@ struct PersonaView: View {
     @State private var busy = false
     var body: some View {
         Form {
+            Section("头像与称呼") {
             Toggle("首页显示提醒酱", isOn: $person.enabled)
             PhotosPicker(selection: $photo, matching: .images) { Label("选择头像", systemImage: "photo") }
                 .onChange(of: photo) { _, item in
@@ -205,6 +206,9 @@ struct PersonaView: View {
                     Image(uiImage: image).resizable().scaledToFill().frame(width: 60, height: 60).clipShape(Circle())
                     Button("移除头像") { person.avatar = nil }
                 }
+            }
+            TextField("名字", text: $person.name)
+            TextField("如何称呼你", text: $person.call)
             }
             Section("粘贴人设") {
                 TextField("原始设定", text: $person.raw, axis: .vertical)
@@ -233,17 +237,15 @@ struct PersonaView: View {
                 if busy { ProgressView() }
                 Text(status)
             }
-            Section("角色卡") {
-                TextField("名字", text: $person.name)
+            Section("人设与记忆") {
                 TextField("身份", text: $person.role, axis: .vertical)
                 TextField("性格", text: $person.character, axis: .vertical)
                 TextField("语气", text: $person.style, axis: .vertical)
-                TextField("如何称呼你", text: $person.call)
                 TextField("长期记忆", text: $person.memory, axis: .vertical)
                 TextField("触发规则", text: $person.rules, axis: .vertical)
                 TextField("离线语料，每行一句", text: $person.lines, axis: .vertical)
             }
-        }.navigationTitle("提醒酱")
+        }.ledgerSurface().navigationTitle("提醒酱")
         .toolbar {
             Button("保存") { if ledger.update({ $0.persona = person }) { dismiss() } }
                 .disabled(person.name.isEmpty || busy)
@@ -262,17 +264,27 @@ struct CompanionBubble: View {
             let defaults = report.energy < 35 ? ["留点余量给自己，先歇一会儿吧。","下一件事可以晚点再开始。"] :
                 ["今天想把精力花在哪件事上？","记得给休息也留个位置。"]
             let choices = lines.isEmpty ? defaults : lines
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
+            HStack(alignment: .top, spacing: 9) {
+                Group {
                     if let bytes = person.avatar, let image = UIImage(data: bytes) {
-                        Image(uiImage: image).resizable().scaledToFill().frame(width: 40, height: 40).clipShape(Circle())
-                    } else { Image(systemName: "sparkles").foregroundStyle(.pink) }
-                    Text(person.name).bold()
-                    Spacer()
-                    Button("换一句") { index += 1 }.buttonStyle(.borderless)
+                        Image(uiImage: image).resizable()
+                    } else { Image("Mascot").resizable() }
+                }.scaledToFill().frame(width: 44, height: 44).clipShape(Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(person.name).font(.caption.bold())
+                        Spacer()
+                        Button("换一句") { index += 1 }.buttonStyle(.borderless).font(.caption)
+                    }
+                    Text(person.call + choices[index % choices.count]).font(.subheadline)
+                    if UserDefaults.standard.string(forKey: "ai.url") != nil {
+                        AIComment(report: report, detailed: false).font(.caption)
+                    }
                 }
-                Text(person.call + choices[index % choices.count])
-                AIComment(report: report, detailed: false)
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .background(Palette.blue.opacity(0.10), in: UnevenRoundedRectangle(
+                    topLeadingRadius: 4, bottomLeadingRadius: 14, bottomTrailingRadius: 14, topTrailingRadius: 14))
+                .tint(Palette.blue)
             }
         }
     }

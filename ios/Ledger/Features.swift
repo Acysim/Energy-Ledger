@@ -43,7 +43,7 @@ struct CutoffView: View {
             Slider(value: Binding(get: { Double(minutes) }, set: { minutes = Int($0) }), in: 0...480, step: 15)
             Text("仅影响新记录，历史记录保留记账时的换日时间。")
             Button("保存") { if ledger.update({ $0.cutoff = minutes }) { dismiss() } }
-        }.navigationTitle("换日时间")
+        }.ledgerSurface().navigationTitle("换日时间")
     }
 }
 
@@ -55,7 +55,7 @@ struct CatalogView: View {
             ForEach(ledger.book.catalog) { t in
                 Button { draft = t } label: {
                     HStack {
-                        Label(t.name, systemImage: t.kind.preset.icon)
+                        Label(t.name, systemImage: t.isPinned && !t.archived ? "pin.fill" : t.kind.preset.icon)
                         Spacer()
                         Text(t.archived ? "已归档" : "\(t.minutes) 分钟").foregroundStyle(.secondary)
                     }
@@ -99,6 +99,8 @@ struct ActivityEditor: View {
                         Toggle("保存时重置学习记录", isOn: $reset)
                     }
                 }
+                Toggle("首页速记", isOn: Binding(get: { t.isPinned }, set: { t.pinned = $0 }))
+                Text("首页按活动顺序展示前六个已置顶且未归档的活动。").font(.caption).foregroundStyle(.secondary)
                 Toggle("归档，保留历史流水", isOn: $t.archived)
             }.navigationTitle("活动设置")
             .toolbar {
@@ -128,14 +130,15 @@ struct Rhythm: View {
     var body: some View {
         let totals = Dictionary(grouping: report.lines.filter { $0.entry.screen != nil },
                                 by: { $0.entry.title }).mapValues { $0.reduce(0) { $0 + $1.entry.minutes } }
-        Section {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("节奏与屏幕时间").font(.subheadline.bold())
             Canvas { context, size in
                 let calendar = Calendar.current
-                let start = calendar.date(byAdding: .minute, value: ledger.book.cutoff, to: day) ?? day
+                let start = calendar.date(bySettingHour: ledger.book.cutoff / 60, minute: ledger.book.cutoff % 60, second: 0, of: day) ?? day
                 let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
                 let unit = size.width / end.timeIntervalSince(start)
                 for row in report.lines.map(\.entry) {
-                    let color: Color = row.activity == .sleep ? .indigo : (row.restore ? .teal : .pink)
+                    let color: Color = row.activity == .sleep ? Palette.sleep : (row.restore ? Palette.green : Palette.pink)
                     let rect = CGRect(x: row.start.timeIntervalSince(start) * unit, y: 0,
                                       width: max(1, row.end.timeIntervalSince(row.start) * unit), height: size.height)
                     context.fill(Path(rect), with: .color(color))
@@ -144,9 +147,9 @@ struct Rhythm: View {
             HStack {
                 Text(String(format: "%02d:%02d 起",ledger.book.cutoff / 60,ledger.book.cutoff % 60))
                 Spacer()
-                Text("睡眠").foregroundStyle(.indigo)
-                Text("消耗").foregroundStyle(.pink)
-                Text("恢复").foregroundStyle(.teal)
+                Text("睡眠").foregroundStyle(Palette.sleep)
+                Text("消耗").foregroundStyle(Palette.pink)
+                Text("恢复").foregroundStyle(Palette.green)
             }.font(.caption)
             if let sleep = report.sleep {
                 DisclosureGroup("主睡眠 · \(sleep.minutes) 分钟") {
@@ -169,7 +172,7 @@ struct Rhythm: View {
                     }
                 }
             }
-        } header: { Text("24 小时节奏") }
+        }.font(.subheadline)
     }
 }
 
@@ -182,7 +185,9 @@ struct Analysis: View {
         let top = report.lines.filter { $0.delta < 0 }.min { $0.delta < $1.delta }
         let coverage = report.drain > 0 ? String(format: "%.0f%%", report.recovery / report.drain * 100) : "无消耗"
         let key = Book.key(day)
-        Section("睡前校准 · 估算剩余精力") {
+        Section("睡前 1 秒校准") {
+            Text("今天账本算得准不准？").font(.headline)
+            Text("和真实体感相比，剩余精力估算值如何？").font(.subheadline).foregroundStyle(.secondary)
             Picker("体感", selection: Binding(get: { ledger.book.feedback[key] ?? 2 }, set: { answer in
                 ledger.update { $0.feedback[key] = answer == 2 ? nil : answer }
             })) {
@@ -195,11 +200,14 @@ struct Analysis: View {
                 .font(.footnote)
         }
         Section("今日分析 · \(report.lines.count) 笔") {
-            Text("01  精力去向\n" + (top.map { "单笔消耗最高的是\($0.entry.title)，共 \(Int(-$0.delta.rounded())) 点。" } ?? "暂无消耗记录。"))
-            Text("02  恢复情况\n恢复覆盖率 \(coverage)。" + (report.energy < 35 ? "日末余量较低。" : "目前还有一些余量。"))
-            Text("03  明日安排\n" + ((top?.entry.minutes ?? 0) > 90 ? "尝试拆分消耗最高的任务，中间留一段休息。" : "在主要任务后预留一段散步或放松时间。"))
-            Text("04  数据可信度\n" + (report.sleep == nil ? "缺少主睡眠，按默认上限计算。" : "已计入主睡眠。漏记的活动仍会影响估算。"))
+            Text("01｜精力都花哪儿了？\n" + (top.map { "单笔消耗最高的是\($0.entry.title)，共 \(Int(-$0.delta.rounded())) 点。" } ?? "暂无消耗记录。"))
+            DrainBreakdown(report: report)
+            Text("02｜今天的问题出在哪里？\n恢复覆盖率 \(coverage)。" + (report.energy < 35 ? "日末余量较低。" : "目前还有一些余量。"))
+            Text("03｜明天怎么调整？\n" + ((top?.entry.minutes ?? 0) > 90 ? "尝试拆分消耗最高的任务，中间留一段休息。" : "在主要任务后预留一段散步或放松时间。"))
+            Text("04｜数据可信度\n" + (report.sleep == nil ? "缺少主睡眠，按默认上限计算。" : "已计入主睡眠。漏记的活动仍会影响估算。"))
             AIComment(report: report, detailed: true)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.blue.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
         }
         Section("阶段趋势") {
             Picker("周期", selection: $range) { Text("7 天").tag(7); Text("30 天").tag(30) }.pickerStyle(.segmented)

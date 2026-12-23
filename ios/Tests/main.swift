@@ -93,3 +93,12 @@ var invalid = book
 invalid.entries.append(book.entries[0])
 let corrupt = try JSONEncoder().encode(invalid)
 precondition((try? Book.decode(corrupt)) == nil)
+
+var pins = legacy
+precondition(pins.quick.map(\.id) == Array(Activity.allCases.prefix(6)).map(\.id))
+pins.catalog[0].pinned = false
+pins.catalog[6].pinned = true
+pins.catalog[1].archived = true
+let pinnedBackup = try Book.decode(JSONEncoder().encode(pins))
+precondition(pinnedBackup.quick.map(\.id) == ["exercise","nap","walk","meal","math"])
+print("Quick activity migration and persistence checks passed")

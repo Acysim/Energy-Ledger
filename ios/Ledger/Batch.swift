@@ -59,15 +59,38 @@ struct BatchView: View {
     @EnvironmentObject var ledger: Ledger
     @StateObject private var batch = BatchModel()
     @State private var draft: Entry?
+    @State private var manual = false
     let day: Date
     var body: some View {
         Form {
-            Section("补录到 \(Book.key(day)) · 在账本页切换日期") {
+            Picker("模式", selection: $manual) {
+                Text("一句话批量补录").tag(false)
+                Text("标准手动补录").tag(true)
+            }.pickerStyle(.segmented)
+            if manual {
+                Section("选择活动 · \(Book.key(day))") {
+                    ForEach(ledger.book.active) { t in
+                        Button {
+                            let clock = Calendar.current
+                            let end = clock.date(bySettingHour: t.kind == .sleep ? 8 : 12, minute: 0, second: 0, of: day) ?? day
+                            draft = t.draft(ending: min(end, Date()), cutoff: ledger.book.cutoff)
+                        } label: {
+                            HStack {
+                                Label(t.name, systemImage: t.kind.preset.icon)
+                                Spacer()
+                                Text("\(t.minutes) 分钟").foregroundStyle(.secondary)
+                            }
+                        }.tint(t.restore ? Palette.green : Palette.pink)
+                    }
+                }
+            } else {
+            Section("补录到 \(Book.key(day)) · 在首页切换日期") {
+                Text("描述做过的事").font(.headline)
                 TextField("上午学两小时数学很累，午睡半小时", text: $batch.input, axis: .vertical).lineLimit(3...8)
                 HStack {
                     Button("离线解析") { batch.parse(day, book: ledger.book, online: false) }
                     Spacer()
-                    Button("AI 解析") { batch.parse(day, book: ledger.book, online: true) }
+                    Button("AI 解析") { batch.parse(day, book: ledger.book, online: true) }.primaryAction()
                 }.buttonStyle(.bordered).disabled(batch.input.isEmpty || batch.busy)
                 Text("AI 解析会将输入和活动名称发送到已配置的服务。").font(.caption)
                 if batch.busy { ProgressView() }
@@ -77,25 +100,27 @@ struct BatchView: View {
                 Section("请核对日期和时长 · 点按修改，左滑移除") {
                     ForEach(batch.rows) { row in
                         Button { draft = row } label: {
-                            VStack(alignment: .leading) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text("\(row.title) · \(row.minutes) 分钟 · \(row.restore ? "恢复" : "消耗")")
                                 Text(row.start.formatted(date: .abbreviated, time: .shortened)).font(.caption)
                             }
-                        }
+                        }.tint(row.restore ? Palette.green : Palette.pink)
                     }.onDelete { batch.rows.remove(atOffsets: $0) }
                     Button("确认记入 \(batch.rows.count) 笔") {
                         if ledger.update({ $0.record(batch.rows) }) {
                             batch.rows = []
                             batch.input = ""
-                            batch.status = "已保存，可在账本页撤销本批。"
+                            batch.status = "已保存，可在首页撤销本批。"
                         }
                     }.disabled(batch.busy || ledger.locked)
                 }
             }
-        }.navigationTitle("一句话补录")
+            }
+        }.ledgerSurface().navigationTitle("补录").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $draft) { row in
             Editor(item: row) { updated in
-                if let i = batch.rows.firstIndex(where: { $0.id == row.id }) { batch.rows[i] = updated }
+                if manual { guard ledger.save(updated) else { return } }
+                else if let i = batch.rows.firstIndex(where: { $0.id == row.id }) { batch.rows[i] = updated }
                 draft = nil
             }
         }

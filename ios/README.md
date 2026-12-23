@@ -4,11 +4,16 @@
 
 ## 运行
 
-1. 在 Mac 上用 Xcode 16 或更新版本打开 `ios/EnergyLedger.xcodeproj`。
+1. 在 Mac 上用 Xcode 26打开 `ios/EnergyLedger.xcodeproj`。
 2. 选择 EnergyLedger 和 iOS 17 或更高版本的 iPhone 模拟器，按 ⌘R。无需安装第三方依赖。
 3. 真机运行时，在 Signing & Capabilities 选择自己的 Team，按需替换默认 Bundle ID `com.acysim.energyledger`。
 
-## 0.2.0 使用指南
+## 0.3.0 使用指南
+
+[Android 与 iOS 功能对照及真机验收项](PARITY.md)
+
+首页使用 Android 版的日期、提醒酱、余额、六格速记、精力曲线和流水布局。在「管理」中排序和置顶，点击卡片后选体感即可记入。点击时间打开完整编辑，点击分钟数可直接输入。默认兼容 iOS 17，使用 Xcode 26 构建后，iOS 26 上的导航、操作胶囊和主按钮采用原生液态玻璃。
+
 
 GitHub Actions 在 `ios` 分支的工程或工作流更新后运行引擎测试、模拟器编译和真机 Release 构建。下载 [iOS 工作流](https://github.com/Acysim/Energy-Ledger/actions/workflows/ios.yml) 的 EnergyLedger-unsigned 产物，解开外层 ZIP 后自行签名。升级前先导出备份。
 

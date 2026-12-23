@@ -17,6 +17,12 @@ jobs:
         working-directory: ios
     steps:
       - uses: actions/checkout@v6
+      - name: Select Xcode 26 for Liquid Glass
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          test -d "$xcode/Contents/Developer"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          "$xcode/Contents/Developer/usr/bin/xcodebuild" -version
       - name: Check energy engine
         run: |
           swiftc Ledger/Engine.swift Ledger/Book.swift Tests/main.swift -o "$RUNNER_TEMP/engine-tests"
@@ -24,13 +30,36 @@ jobs:
       - name: Build iPhone simulator app
         run: |
           xcodebuild -project EnergyLedger.xcodeproj -target EnergyLedger \
-            -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+            -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/simulator" build
+      - name: Launch on an iOS 26 iPhone and capture the home screen
+        run: |
+          runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.identifier | contains("SimRuntime.iOS-26-")))] | last.identifier // empty')
+          test -n "$runtime"
+          phone=$(xcrun simctl create LedgerPreview com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" "$RUNNER_TEMP/simulator/EnergyLedger.app"
+          xcrun simctl launch "$phone" com.acysim.energyledger -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          sleep 6
+          xcrun simctl io "$phone" screenshot home.png
+          xcrun simctl terminate "$phone" com.acysim.energyledger
+      - uses: actions/upload-artifact@v6
+        with:
+          name: iOS-26-preview
+          path: ios/home.png
+          if-no-files-found: error
 
   unsigned-ipa:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+      - name: Select Xcode 26 for Liquid Glass
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          test -d "$xcode/Contents/Developer"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          "$xcode/Contents/Developer/usr/bin/xcodebuild" -version
       - name: Build unsigned iPhone Release
         working-directory: ios
         run: |
