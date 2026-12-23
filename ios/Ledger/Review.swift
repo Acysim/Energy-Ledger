@@ -9,7 +9,7 @@ struct Row: View {
             Image(systemName: entry.activity.preset.icon).frame(width: 26)
                 .foregroundStyle(entry.restore ? Color.teal : Color.pink)
             VStack(alignment: .leading, spacing: 4) {
-                Text(entry.activity.preset.name)
+                Text(entry.title)
                 Text("\(entry.start, style: .time) · \(entry.minutes) 分钟").font(.caption).foregroundStyle(.secondary)
                 if !entry.note.isEmpty { Text(entry.note).font(.footnote) }
             }
@@ -66,10 +66,11 @@ struct Review: View {
         let report = Report(grouped[day] ?? [])
         let days = (-6...0).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: day) }
         let drains = report.lines.filter { $0.delta < 0 }
-        let mental = drains.reduce(0.0) { $0 - $1.delta * $1.entry.activity.preset.mental }
-        let physical = drains.reduce(0.0) { $0 - $1.delta * $1.entry.activity.preset.physical }
+        let mental = drains.reduce(0.0) { $0 - $1.delta * ($1.entry.template?.mental ?? $1.entry.activity.preset.mental) }
+        let physical = drains.reduce(0.0) { $0 - $1.delta * ($1.entry.template?.physical ?? $1.entry.activity.preset.physical) }
         List {
             Section(day.formatted(date: .long, time: .omitted)) { Summary(report: report) }
+            Analysis(day: day, report: report)
             Section("消耗构成") {
                 LabeledContent("脑力", value: String(format: "%.1f", mental))
                 LabeledContent("体力", value: String(format: "%.1f", physical))

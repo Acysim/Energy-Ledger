@@ -42,3 +42,42 @@ let encoded = try JSONEncoder().encode([work, nap])
 let decoded = try JSONDecoder().decode([Entry].self, from: encoded)
 precondition(decoded.allSatisfy(\.valid) && decoded.first?.id == work.id)
 print("Energy Ledger engine checks passed")
+
+let legacy = try Book.decode(encoded)
+precondition(legacy.entries.count == 2 && legacy.entries.first?.cutoff == 240)
+var book = Book()
+let date = calendar.startOfDay(for: noon)
+let parsed = LocalParser.parse("上午学两小时数学很累，午睡半小时", day: date, book: book)
+precondition(parsed.count == 2 && parsed[0].minutes == 120 && parsed[0].tier == 3)
+precondition(parsed[0].activity == .math && parsed[1].minutes == 30)
+book.record(parsed)
+book.feedback[Book.key(date)] = 1
+near(book.scale(), 1.03)
+near(book.scale(before: date), 1)
+book.feedback[Book.key(date)] = -1
+near(book.scale(), 0.97)
+let restored = try Book.decode(JSONEncoder().encode(book))
+precondition(restored.entries.count == 2 && restored.valid)
+let spans = [DateInterval(start: noon.addingTimeInterval(-14400), duration: 7200),
+             DateInterval(start: noon.addingTimeInterval(-10800), duration: 3600),
+             DateInterval(start: noon.addingTimeInterval(-6600), duration: 6600)]
+let night = mainSleep(spans, day: date, cutoff: 240)
+precondition(night?.minutes == 230 && night?.end == noon)
+let rule = ScreenRule(name: "App", mode: "恢复", hourly: 12)
+near(rule.entry(start: noon, minutes: 120, cutoff: 240)!.rate, 7.5)
+let midnight = rule.entry(start: date, minutes: 60, cutoff: 240)!
+precondition(!midnight.restore)
+near(midnight.rate, 6)
+let android = """
+{"schema_version":5,"user_profile":[{"day_cutoff_minutes":120,"global_drain_scale":1.03}],
+"activities":[{"id":"a","name":"阅读","code":"read","default_duration_min":60,"sort_order":1,
+"default_polarity":"drain","is_dual_attribute":false,"is_archived":false,"mental_weight":0.8,"physical_weight":0.05}],
+"energy_logs":[{"id":"1493f04d-8718-4faa-a279-c8252e6da720","activity_id":"a","activity_name_snapshot":"看书",
+"polarity":"drain","source":"manual_form","note":"","feedback_tier":2,"duration_min":30,
+"started_at":1700000000000,"ended_at":1700001800000,"created_at":1700001800000,"used_rate_per_hour":18,"is_deleted":false}]}
+"""
+let imported = try Book.decode(Data(android.utf8))
+precondition(imported.entries.first?.title == "看书" && imported.cutoff == 120)
+near(imported.entries[0].start.timeIntervalSince1970, 1700000000)
+near(Report(imported.entries).drain, 9.27)
+print("Migration, calibration, sleep, screen and batch checks passed")

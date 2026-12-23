@@ -50,6 +50,14 @@ struct Entry: Codable, Identifiable {
     var tier = 2
     var note = ""
     var rate: Double
+    var template: Template?
+    var cutoff: Int?
+    var scale: Double?
+    var screen: String?
+    var wake: Date?
+    var title: String { screen ?? template?.name ?? activity.preset.name }
+    var key: String { template?.id ?? activity.id }
+    var dual: Bool { screen != nil || (template?.dual ?? activity.dual) }
 
     init(_ activity: Activity, ending: Date) {
         self.activity = activity
@@ -59,23 +67,27 @@ struct Entry: Codable, Identifiable {
         rate = activity.restores ? 17 : 18
     }
 
-    var end: Date { start.addingTimeInterval(Double(minutes) * 60) }
-    var day: Date { Self.logicalDay(activity == .sleep ? end : start) }
-    static func logicalDay(_ date: Date, calendar: Calendar = .current) -> Date {
+    var end: Date { wake ?? start.addingTimeInterval(Double(minutes) * 60) }
+    var day: Date { Self.logicalDay(activity == .sleep ? end : start, cutoff: cutoff ?? 240) }
+    static func logicalDay(_ date: Date, cutoff: Int = 240, calendar: Calendar = .current) -> Date {
         let midnight = calendar.startOfDay(for: date)
-        if calendar.component(.hour, from: date) >= 4 { return midnight }
+        if calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date) >= cutoff { return midnight }
         return calendar.date(byAdding: .day, value: -1, to: midnight)!
     }
 
     var valid: Bool {
         (1...1440).contains(minutes) && (1...3).contains(tier)
-            && (activity.dual || restore == activity.restores)
-            && (5...38).contains(rate)
+            && (dual || restore == (template?.restore ?? activity.restores))
+            && (0...480).contains(cutoff ?? 240) && (0.7...1.35).contains(scale ?? 1)
+            && (0...200).contains(rate) && (template?.valid ?? true)
+            && (template == nil || template?.kind == activity)
+            && start.timeIntervalSince1970.isFinite && abs(start.timeIntervalSince1970) < 1e11
+            && (wake == nil || (activity == .sleep && end >= start && end.timeIntervalSince(start) <= 172800))
     }
 
     func multiplier(before: Double) -> Double {
         let amplifier: Double = restore ? 1 : (before < 20 ? 1.28 : (before < 35 ? 1.15 : 1))
-        return activity.factor(minutes) * amplifier
+        return (screen == nil ? activity.factor(minutes) : Double(minutes) / 60) * amplifier
     }
 }
 
@@ -114,19 +126,19 @@ struct Report {
         lines = ordered.map { item in
             let before = energy
             if item.activity != .sleep {
-                let change = item.rate * item.multiplier(before: before)
+                let change = item.rate * item.multiplier(before: before) * (item.restore ? 1 : (item.scale ?? 1))
                 energy = min(ceiling, max(0, before + (item.restore ? change : -change)))
             }
             return Line(entry: item, before: before, after: energy)
         }
     }
 
-    static func learnedRate(for item: Entry, history: [Entry]) -> Double {
+    static func learnedRate(for item: Entry, history: [Entry], since: Date = .distantPast) -> Double {
         var rate = item.restore ? 17.0 : 18.0
         guard item.activity != .sleep else { return rate }
         let days = Dictionary(grouping: history, by: \.day)
         let samples = days.values.flatMap { Report($0).lines }.filter {
-            $0.entry.activity == item.activity && $0.entry.restore == item.restore
+            $0.entry.key == item.key && $0.entry.restore == item.restore && $0.entry.created > since && $0.entry.screen == nil
         }.sorted { ($0.entry.created, $0.id.uuidString) < ($1.entry.created, $1.id.uuidString) }
         let anchors = item.restore ? [7.5, 17, 29] : [9.0, 18, 32]
         for (index, line) in samples.enumerated() {

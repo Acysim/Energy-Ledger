@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check energy engine
         run: |
-          swiftc Ledger/Engine.swift Tests/main.swift -o "$RUNNER_TEMP/engine-tests"
+          swiftc Ledger/Engine.swift Ledger/Book.swift Tests/main.swift -o "$RUNNER_TEMP/engine-tests"
           "$RUNNER_TEMP/engine-tests"
       - name: Build iPhone simulator app
         run: |

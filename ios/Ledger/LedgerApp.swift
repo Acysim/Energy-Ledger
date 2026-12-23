@@ -6,7 +6,7 @@ struct Backup: FileDocument {
     static var readableContentTypes: [UTType] { [.json] }
     let data: Data
 
-    init(_ entries: [Entry]) throws { data = try JSONEncoder().encode(entries) }
+    init(_ entries: Book) throws { data = try JSONEncoder().encode(entries) }
     init(configuration: ReadConfiguration) throws {
         guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
         data = bytes
@@ -15,19 +15,17 @@ struct Backup: FileDocument {
         FileWrapper(regularFileWithContents: data)
     }
 
-    static func load(_ url: URL) throws -> [Entry] {
-        let rows = try JSONDecoder().decode([Entry].self, from: Data(contentsOf: url))
-        guard Set(rows.map(\.id)).count == rows.count, rows.allSatisfy(\.valid) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        return rows
+    static func load(_ url: URL) throws -> Book {
+        try Book.decode(Data(contentsOf: url))
     }
 }
 
 @MainActor
 final class Ledger: ObservableObject {
-    @Published private(set) var entries: [Entry] = []
-    @Published private(set) var previous: [Entry]?
+    static let shared = Ledger()
+    @Published private(set) var book = Book()
+    var entries: [Entry] { book.entries }
+    @Published private(set) var previous: Book?
     @Published var error: String?
     @Published private(set) var locked = false
     private let file = URL.applicationSupportDirectory.appending(path: "ledger.json")
@@ -36,8 +34,8 @@ final class Ledger: ObservableObject {
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
-            do { entries = try Backup.load(file) }
-            catch CocoaError.fileReadNoSuchFile { entries = [] }
+            do { book = try Backup.load(file) }
+            catch CocoaError.fileReadNoSuchFile {}
         } catch {
             locked = true
             self.error = "无法读取账本，已暂停写入。\(error.localizedDescription)"
@@ -45,12 +43,13 @@ final class Ledger: ObservableObject {
     }
 
     @discardableResult
-    func replace(_ rows: [Entry], undo: Bool = false) -> Bool {
+    func replace(_ rows: Book, undo: Bool = false) -> Bool {
         guard !locked else { return false }
+        guard rows.valid else { error = "请检查时长、名称和活动参数。"; return false }
         do {
             try Backup(rows).data.write(to: file, options: [.atomic, .completeFileProtection])
-            previous = undo ? nil : entries
-            entries = rows
+            previous = undo ? nil : book
+            book = rows
             return true
         } catch {
             self.error = "保存失败，原账本已保留。\(error.localizedDescription)"
@@ -58,19 +57,21 @@ final class Ledger: ObservableObject {
         }
     }
 
+    @discardableResult
+    func update(_ change: (inout Book) -> Void) -> Bool {
+        var next = book
+        change(&next)
+        return replace(next)
+    }
+
     func save(_ draft: Entry) -> Bool {
-        guard draft.valid else { return false }
-        var item = draft
-        let history = entries.filter { $0.id != item.id }
-        item.rate = Report.learnedRate(for: item, history: history)
-        item.created = .now
-        return replace(history + [item])
+        update { $0.record([draft]) }
     }
 }
 
 @main
 struct LedgerApp: App {
-    @StateObject private var ledger = Ledger()
+    @StateObject private var ledger = Ledger.shared
     var body: some Scene {
         WindowGroup {
             Dashboard().environmentObject(ledger).tint(.pink)
@@ -88,23 +89,24 @@ struct Dashboard: View {
     @State private var backup: Backup?
     @State private var exporting = false
     @State private var importing = false
-    @State private var pending: [Entry]?
+    @State private var pending: Book?
     private let clock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     private func refresh() {
-        let current = Entry.logicalDay(.now)
+        let current = ledger.book.day(.now)
         if day == today { day = current }
         today = current
     }
 
-    private func add(_ activity: Activity) {
+    private func add(_ template: Template) {
+        let activity = template.kind
         let calendar = Calendar.current
         let hour = activity == .sleep ? 8 : 12
         let reference = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day)!
         let now = Date.now
-        var item = Entry(activity, ending: day == today && (activity != .sleep || now < reference) ? now : reference)
+        var item = template.draft(ending: day == today && (activity != .sleep || now < reference) ? now : reference, cutoff: ledger.book.cutoff)
         if item.day != day {
-            item.start = calendar.date(bySettingHour: 4, minute: 0, second: 0, of: day)!
+            item.start = calendar.date(bySettingHour: ledger.book.cutoff / 60, minute: ledger.book.cutoff % 60, second: 0, of: day)!
         }
         draft = item
     }
@@ -122,20 +124,22 @@ struct Dashboard: View {
                         Button("今天") { day = today }.buttonStyle(.borderless)
                     }
                     Summary(report: report)
+                    CompanionBubble(report: report)
+                    Rhythm(report: report, day: day)
                     Section("速记") {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 93))], spacing: 12) {
-                            ForEach(Activity.allCases) { activity in
+                            ForEach(ledger.book.active) { activity in
                                 Button { add(activity) } label: {
                                     VStack(spacing: 6) {
-                                        Image(systemName: activity.preset.icon).font(.title3)
-                                        Text(activity.preset.name).font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                                        Image(systemName: activity.kind.preset.icon).font(.title3)
+                                        Text(activity.name).font(.caption).lineLimit(1).minimumScaleFactor(0.75)
                                     }
                                     .frame(maxWidth: .infinity, minHeight: 62)
-                                    .background((activity.restores ? Color.teal : Color.pink).opacity(0.09),
+                                    .background((activity.restore ? Color.teal : Color.pink).opacity(0.09),
                                                 in: RoundedRectangle(cornerRadius: 14))
                                 }
                                 .buttonStyle(.plain)
-                                .foregroundStyle(activity.restores ? Color.teal : Color.pink)
+                                .foregroundStyle(activity.restore ? Color.teal : Color.pink)
                             }
                         }.disabled(ledger.locked)
                     }
@@ -159,26 +163,33 @@ struct Dashboard: View {
             }.tabItem { Label("账本", systemImage: "bolt.fill") }
 
             NavigationStack {
+                BatchView(day: day)
+            }.tabItem { Label("补录", systemImage: "square.and.pencil") }
+
+            NavigationStack {
                 Review(entries: ledger.entries, day: day)
             }.tabItem { Label("复盘", systemImage: "chart.bar") }
 
             NavigationStack {
                 Form {
+                    SettingsLinks(day: day)
                     Section("本机数据 · \(ledger.entries.count) 条记录") {
                         Button("导出 JSON 备份") {
-                            do { backup = try Backup(ledger.entries); exporting = true }
+                            do { backup = try Backup(ledger.book); exporting = true }
                             catch { ledger.error = error.localizedDescription }
                         }
                         Button("从文件恢复") { importing = true }
                     }.disabled(ledger.locked)
                     Section("记账规则") {
-                        Text("每天凌晨 4 点换日。主睡眠按醒来时间归属，其他活动按开始时间归属。")
+                        Text("换日时间可调整，已保存的记录保留原换日规则。主睡眠按醒来时间归属，其他活动按开始时间归属。")
                         Text("三档体感用于调整下次记账的费率。已记录的活动保留当时的费率。")
-                        Text("数据保存在本机。备份仅适用于 iOS 版，导出文件为明文，请妥善保管。")
+                        Text("数据保存在本机。支持恢复 iOS 备份和导入 Android v3–5 账本，导出文件为明文，请妥善保管。")
                     }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person") }
         }
+        .onAppear { refresh() }
+        .onChange(of: ledger.book.cutoff) { _, _ in refresh() }
         .onReceive(clock) { _ in refresh() }
         .onChange(of: phase) { _, value in if value == .active { refresh() } }
         .sheet(item: $draft) { item in
@@ -188,8 +199,8 @@ struct Dashboard: View {
         }
         .confirmationDialog("删除这条记录？", isPresented: showing($deleting), titleVisibility: .visible,
                             presenting: deleting) { item in
-            Button("删除\(item.activity.preset.name)", role: .destructive) {
-                ledger.replace(ledger.entries.filter { $0.id != item.id })
+            Button("删除\(item.title)", role: .destructive) {
+                ledger.update { book in book.entries.removeAll { $0.id == item.id } }
             }
         }
         .fileExporter(isPresented: $exporting, document: backup, contentType: .json, defaultFilename: "精力账本") {
@@ -203,7 +214,7 @@ struct Dashboard: View {
                 pending = try Backup.load(url)
             } catch { ledger.error = "无法导入备份。\(error.localizedDescription)" }
         }
-        .confirmationDialog("用备份中的 \(pending?.count ?? 0) 条记录替换整个账本？",
+        .confirmationDialog("用备份中的 \(pending?.entries.count ?? 0) 条记录替换整个账本？",
                             isPresented: showing($pending), titleVisibility: .visible, presenting: pending) { rows in
             Button("替换账本", role: .destructive) { ledger.replace(rows) }
         }
@@ -232,8 +243,15 @@ struct Editor: View {
                     DatePicker(sleep ? "醒来" : "开始", selection: Binding(get: {
                         sleep ? item.end : item.start
                     }, set: { date in
+                        item.wake = nil
                         item.start = sleep ? date.addingTimeInterval(-Double(item.minutes) * 60) : date
                     }), in: ...Date.now)
+                    HStack {
+                        Text("分钟")
+                        TextField("1–1440", value: Binding(get: { item.minutes }, set: {
+                            changeDuration(min(1440, max(1, $0)))
+                        }), format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                    }
                     Stepper("时长 \(item.minutes) 分钟", value: Binding(get: { item.minutes }, set: changeDuration), in: 1...1440)
                     HStack {
                         ForEach([-15, -5, 5, 15], id: \.self) { step in
@@ -247,7 +265,7 @@ struct Editor: View {
                 } footer: {
                     Text("计入 \(item.day.formatted(date: .abbreviated, time: .omitted)) 的账本")
                 }
-                if item.activity.dual {
+                if item.dual {
                     Picker("方向", selection: $item.restore) {
                         Text("消耗").tag(false)
                         Text("恢复").tag(true)
@@ -260,7 +278,7 @@ struct Editor: View {
                     TextField("备注（可选）", text: $item.note, axis: .vertical)
                 }
             }
-            .navigationTitle(item.activity.preset.name)
+            .navigationTitle(item.title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("保存") { save(item) } }
@@ -273,6 +291,7 @@ struct Editor: View {
 
     func changeDuration(_ value: Int) {
         let wake = item.end
+        item.wake = nil
         item.minutes = value
         if item.activity == .sleep { item.start = wake.addingTimeInterval(-Double(value) * 60) }
     }
