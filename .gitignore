@@ -13,3 +13,7 @@ releases/
 captures/
 .externalNativeBuild/
 .cxx/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.ipa
