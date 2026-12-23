@@ -1,0 +1,23 @@
+{
+  "versionCode": 11,
+  "versionName": "2.8.1-demo",
+  "publishedAt": "2026-12-23",
+  "apkSizeBytes": 3100971,
+  "sha256": "326cc280b9cafd2ebdf2f493ad44a2168657a9525985ae85eb9ae9e2922dc6a2",
+  "apkUrls": [
+    "https://gh-proxy.com/https://github.com/Acysim/Energy-Ledger/releases/download/v2.8.1-demo/EnergyLedger-v2.8.1-demo-release.apk",
+    "https://github.com/Acysim/Energy-Ledger/releases/download/v2.8.1-demo/EnergyLedger-v2.8.1-demo-release.apk"
+  ],
+  "forceUpdate": false,
+  "changelog": [
+    "云更新演示，可直接关闭弹窗，无需安装。",
+    "应用内直接更新提供同签名的 v2.8.1-demo 测试包。",
+    "蓝奏云提供的是 v2.8 原版，可体验自动备份和提取码复制。",
+    "演示结束后将撤回提醒，已安装的测试版不会自动降级。"
+  ],
+  "panDownload": {
+    "label": "蓝奏云网盘下载（v2.8 原版）",
+    "url": "https://wwbit.lanzoul.com/iwBBw4kjvdgj",
+    "code": "5cek"
+  }
+}
