@@ -127,6 +127,7 @@ struct AI {
 }
 
 struct AISettings: View {
+    @EnvironmentObject private var jobs: AIJobs
     @Environment(\.dismiss) var dismiss
     @State private var base = AI.current.base
     @State private var model = AI.current.model
@@ -165,7 +166,7 @@ struct AISettings: View {
                 }
                 Toggle("优先关闭思考模式", isOn: $fast)
             }.textInputAutocapitalization(.never).autocorrectionDisabled()
-            Text("密钥按地址保存在本机钥匙串，不随备份导出。仅主动点击 AI 功能时发送对应输入；点评包含人设、记忆和当日活动摘要。")
+            Text("密钥按地址保存在本机钥匙串，不随备份导出。默认手动请求。开启自动提醒时，会按精力区间发送人设、记忆和状态；切换配置后需重新开启。")
             Text(status).foregroundStyle(.secondary)
             Button("保存") {
                 do {
@@ -174,6 +175,8 @@ struct AISettings: View {
                     UserDefaults.standard.set(base, forKey: "ai.url")
                     UserDefaults.standard.set(model, forKey: "ai.model")
                     UserDefaults.standard.set(!fast, forKey: "ai.thinking")
+                    UserDefaults.standard.set(false, forKey: "warm.auto")
+                    jobs.settingsChanged()
                     dismiss()
                 } catch { status = error.localizedDescription }
             }.disabled(model.isEmpty && !secret.isEmpty)
@@ -182,16 +185,23 @@ struct AISettings: View {
 }
 
 struct PersonaView: View {
+    @EnvironmentObject private var jobs: AIJobs
+    @AppStorage("warm.auto") private var automatic = false
+    @AppStorage("warm.rotate") private var rotate = true
     @EnvironmentObject var ledger: Ledger
     @Environment(\.dismiss) var dismiss
     @State var person: Persona
     @State private var photo: PhotosPickerItem?
     @State private var status = ""
-    @State private var busy = false
+    private var busy: Bool { jobs.running.contains("人设解析") }
     var body: some View {
         Form {
             Section("头像与称呼") {
             Toggle("首页显示提醒酱", isOn: $person.enabled)
+            Toggle("离线语料每 30 秒轮换", isOn: $rotate)
+            Toggle("按精力区间自动请求 AI 提醒", isOn: $automatic)
+                .disabled(!person.enabled || AI.current.secret.isEmpty)
+            Text("自动请求默认关闭。打开后，查看当天首页时会把已保存的人设、记忆和精力区间发送至所选服务，可能产生费用。上述轮换和网络开关即时生效。").font(.caption)
             PhotosPicker(selection: $photo, matching: .images) { Label("选择头像", systemImage: "photo") }
                 .onChange(of: photo) { _, item in
                     Task {
@@ -212,30 +222,38 @@ struct PersonaView: View {
             }
             Section("粘贴人设") {
                 TextField("原始设定", text: $person.raw, axis: .vertical)
-                Button("发送原始设定给 AI 并解析") {
-                    busy = true
-                    Task {
-                        defer { busy = false }
-                        do {
-                            let result = try await AI.current.chat("将设定拆成 JSON 对象，仅输出字符串字段 name,role,character,style,call,memory,rules,lines。lines 用换行分隔，缺失字段省略。", input: person.raw)
-                            guard let a = result.firstIndex(of: "{"), let b = result.lastIndex(of: "}"), a < b else {
-                                throw ServiceError("解析失败，请手动编辑。")
-                            }
-                            let fields = try JSONDecoder().decode([String:String].self, from: Data(result[a...b].utf8))
-                            person.name = fields["name"] ?? person.name
-                            person.role = fields["role"] ?? person.role
-                            person.character = fields["character"] ?? person.character
-                            person.style = fields["style"] ?? person.style
-                            person.call = fields["call"] ?? person.call
-                            person.memory = fields["memory"] ?? person.memory
-                            person.rules = fields["rules"] ?? person.rules
-                            person.lines = fields["lines"] ?? person.lines
-                            status = "请检查下方内容再保存。"
-                        } catch { status = error.localizedDescription }
+                    .disabled(busy).onChange(of: person.raw) { _, raw in
+                        if raw != jobs.state.personaSource { jobs.input(raw, persona: true) }
                     }
-                }.disabled(busy || person.raw.isEmpty)
-                if busy { ProgressView() }
-                Text(status)
+                Button("本地解析") {
+                    person.merge(Persona.parse(person.raw))
+                    status = "已离线解析，请核对下方字段。"
+                }.disabled(person.raw.isEmpty || busy)
+                if busy {
+                    ProgressView("正在解析，可以离开本页")
+                    Button("取消解析") { jobs.cancel("人设解析") }
+                } else {
+                    Button("发送原始设定给 AI 并解析") {
+                        let raw = person.raw
+                        let ai = AI.current
+                        jobs.edit { $0.personaSource = raw; $0.personaFields = [:] }
+                        jobs.start("人设解析", title: "人设解析") {
+                            let result = try await ai.chat("将设定拆成 JSON 对象，仅输出字符串字段 name,role,character,style,call,memory,rules,lines。lines 用换行分隔，缺失字段省略。", input: raw)
+                            guard let a = result.firstIndex(of: "{"), let b = result.lastIndex(of: "}"), a < b,
+                                  let fields = try? JSONDecoder().decode([String:String].self, from: Data(result[a...b].utf8)),
+                                  !fields.isEmpty else { throw ServiceError("AI 格式有误，可使用本地解析。") }
+                            return { $0.personaFields = fields }
+                        }
+                    }.disabled(person.raw.isEmpty)
+                    if let error = jobs.state.interrupted["人设解析"] { Text(error).foregroundStyle(.orange) }
+                    if !jobs.state.personaFields.isEmpty && jobs.state.personaSource == person.raw {
+                        Button("应用 AI 解析结果") {
+                            person.merge(jobs.state.personaFields)
+                            status = "已填入，保存前请核对。"
+                        }
+                    }
+                }
+                if !status.isEmpty { Text(status) }
             }
             Section("人设与记忆") {
                 TextField("身份", text: $person.role, axis: .vertical)
@@ -246,79 +264,143 @@ struct PersonaView: View {
                 TextField("离线语料，每行一句", text: $person.lines, axis: .vertical)
             }
         }.ledgerSurface().navigationTitle("提醒酱")
+        .onAppear {
+            if !jobs.state.personaSource.isEmpty { person.raw = jobs.state.personaSource }
+        }
         .toolbar {
-            Button("保存") { if ledger.update({ $0.persona = person }) { dismiss() } }
+            Button("保存") {
+                if ledger.update({ $0.persona = person }) {
+                    jobs.edit { $0.personaSource = ""; $0.personaFields = [:]; $0.interrupted["人设解析"] = nil }
+                    dismiss()
+                }
+            }
                 .disabled(person.name.isEmpty || busy)
         }
     }
 }
 
+
 struct CompanionBubble: View {
-    @EnvironmentObject var ledger: Ledger
+    @EnvironmentObject private var ledger: Ledger
+    @EnvironmentObject private var jobs: AIJobs
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("warm.auto") private var automatic = false
+    @AppStorage("warm.rotate") private var rotate = true
     @State private var index = 0
+    @State private var local = false
     let report: Report
+    let day: Date
+
     var body: some View {
         let person = ledger.book.persona
-        if person.enabled {
-            let lines = person.lines.split(separator: "\n").map(String.init)
-            let defaults = report.energy < 35 ? ["留点余量给自己，先歇一会儿吧。","下一件事可以晚点再开始。"] :
-                ["今天想把精力花在哪件事上？","记得给休息也留个位置。"]
-            let choices = lines.isEmpty ? defaults : lines
-            HStack(alignment: .top, spacing: 9) {
-                Group {
-                    if let bytes = person.avatar, let image = UIImage(data: bytes) {
-                        Image(uiImage: image).resizable()
-                    } else { Image("Mascot").resizable() }
-                }.scaledToFill().frame(width: 44, height: 44).clipShape(Circle())
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(person.name).font(.caption.bold())
-                        Spacer()
-                        Button("换一句") { index += 1 }.buttonStyle(.borderless).font(.caption)
-                    }
-                    Text(person.call + choices[index % choices.count]).font(.subheadline)
-                    if UserDefaults.standard.string(forKey: "ai.url") != nil {
-                        AIComment(report: report, detailed: false).font(.caption)
-                    }
+        let band = EnergyBand(report.energy / report.cap)
+        let choices = band.messages(person)
+        let key = "提醒酱 · \(Book.key(day)) · \(band.rawValue)|" + cacheKey([person.prompt, jobs.revision])
+        let message = jobs.state.results[key]?.text
+        let busy = jobs.running.contains(key)
+        let auto = automatic && day == ledger.book.day(.now) && phase == .active
+        HStack(alignment: .top, spacing: 9) {
+            Group {
+                if let bytes = person.avatar, let image = UIImage(data: bytes) {
+                    Image(uiImage: image).resizable()
+                } else { Image("Mascot").resizable() }
+            }.scaledToFill().frame(width: 44, height: 44).clipShape(Circle())
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(person.name).font(.caption.bold())
+                    Spacer()
+                    Button("换一句") { index += 1; local = true }.buttonStyle(.borderless).font(.caption)
                 }
-                .padding(.horizontal, 12).padding(.vertical, 9)
+                Text(!local ? message ?? choices[index % choices.count] : choices[index % choices.count]).font(.subheadline)
+                if busy {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Button("取消生成") { jobs.cancel(key) }.buttonStyle(.borderless)
+                    }.font(.caption)
+                } else if UserDefaults.standard.string(forKey: "ai.url") != nil {
+                    HStack {
+                        Button("AI 换一句") { local = false; generate(key, person, band) }.buttonStyle(.borderless)
+                        if local && message != nil { Button("查看缓存") { local = false }.buttonStyle(.borderless) }
+                    }.font(.caption)
+                    if let error = jobs.state.interrupted[key] { Text(error).font(.caption).foregroundStyle(.secondary) }
+                }
+            }.padding(.horizontal, 12).padding(.vertical, 9)
                 .background(Palette.blue.opacity(0.10), in: UnevenRoundedRectangle(
                     topLeadingRadius: 4, bottomLeadingRadius: 14, bottomTrailingRadius: 14, topTrailingRadius: 14))
                 .tint(Palette.blue)
+        }
+        .onChange(of: key) { _, _ in local = false; index = 0 }
+        .task(id: "\(key)-\(auto)") {
+            if auto && message == nil && jobs.state.interrupted[key] == nil && !AI.current.secret.isEmpty {
+                generate(key, person, band)
             }
+        }
+        .task(id: "\(rotate)-\(phase == .active)-\(reduceMotion)") {
+            guard rotate && phase == .active && !reduceMotion else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                index += 1
+            }
+        }
+    }
+
+    private func generate(_ key: String, _ person: Persona, _ band: EnergyBand) {
+        let ai = AI.current
+        jobs.generate(key, title: "提醒酱", model: ai.model) {
+            let result = try await ai.chat("依据角色卡和精力区间写一句自然的中文提醒，不虚构具体活动和数值。",
+                                           input: person.prompt + "当前状态：" + band.rawValue)
+            let clean = result.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard (1...240).contains(clean.count) else { throw ServiceError("回复为空或过长，可换一句。") }
+            return clean
         }
     }
 }
 
-struct AIComment: View {
-    @EnvironmentObject var ledger: Ledger
-    let report: Report
-    let detailed: Bool
-    @State private var message = ""
-    @State private var responseContext = ""
-    @State private var busy = false
-    private var summary: String {
-        let lines = report.lines.filter { $0.entry.activity != .sleep }.map {
-            "\($0.entry.title) \($0.entry.minutes)分钟 变化\(Int($0.delta))"
-        }
-        return "当前余量\(Int(report.energy))，消耗\(Int(report.drain))，恢复\(Int(report.recovery))。" + lines.joined(separator: "，")
-    }
+struct JobMonitor: View {
+    @EnvironmentObject private var jobs: AIJobs
     var body: some View {
-        let person = ledger.book.persona
-        let context = (person.enabled ? person.prompt : "") + summary
-        VStack(alignment: .leading) {
-            Button(detailed ? "AI 四段点评" : "AI 换一句") {
-                busy = true
-                responseContext = context
-                let task = detailed ? "按去向、问题、调整、可信度四段分析。不要编造记录。" : "只给一句简短状态提醒。"
-                Task {
-                    defer { busy = false }
-                    do { message = try await AI.current.chat(task, input: context) }
-                    catch { message = error.localizedDescription }
+        List {
+            Section("运行中") {
+                if jobs.running.isEmpty { Text("暂无任务").foregroundStyle(.secondary) }
+                ForEach(jobs.running.sorted(), id: \.self) { key in
+                    HStack {
+                        ProgressView()
+                        Text(title(key))
+                        Spacer()
+                        Button("取消") { jobs.cancel(key) }
+                    }
                 }
-            }.buttonStyle(.borderless).disabled(busy)
-            if busy { ProgressView() }
-            if !message.isEmpty && responseContext == context { Text(message).textSelection(.enabled) }
-        }.onChange(of: context) { _, _ in message = "" }
+            }
+            let failed = jobs.state.interrupted.keys.filter { !jobs.running.contains($0) }.sorted()
+            if !failed.isEmpty {
+                Section("已中断 · 回原页面重试") {
+                    ForEach(failed, id: \.self) { key in
+                        VStack(alignment: .leading) {
+                            Text(title(key))
+                            Text(jobs.state.interrupted[key] ?? "").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.onDelete { offsets in
+                        jobs.edit { state in for i in offsets { state.interrupted[failed[i]] = nil } }
+                    }
+                }
+            }
+            Section("本机结果 · 最多保留 90 条") {
+                ForEach(jobs.state.results.keys.sorted {
+                    (jobs.state.results[$0]?.date ?? .distantPast) > (jobs.state.results[$1]?.date ?? .distantPast)
+                }, id: \.self) { key in
+                    if let result = jobs.state.results[key] {
+                        DisclosureGroup(title(key)) {
+                            Text(result.date.formatted() + " · " + result.model).font(.caption)
+                            Text(result.text).textSelection(.enabled)
+                        }
+                    }
+                }
+                Button("清除已缓存的点评与提醒", role: .destructive) { jobs.edit { $0.results = [:] } }
+            }
+            Text("切换页面后任务继续。进入后台时系统可能暂停任务；重启后可查看待确认补录和中断提示。不会自动重发中断的请求。").font(.footnote)
+        }.ledgerSurface().navigationTitle("AI 任务")
     }
+
+    private func title(_ key: String) -> String { String(key.prefix { $0 != "|" }) }
 }

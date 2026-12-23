@@ -135,7 +135,7 @@ struct Home: View {
         List {
             dateBar.homeRow()
             if ledger.locked { Text("账本暂时无法读取，请解锁设备后重新打开。").foregroundStyle(.red).homeRow() }
-            if ledger.book.persona.enabled { CompanionBubble(report: report).homeRow() }
+            if ledger.book.persona.enabled { CompanionBubble(report: report, day: day).homeRow() }
             if day == today && report.sleep == nil && !ledger.locked {
                 SleepSuggestion(day: day).homeRow()
             }

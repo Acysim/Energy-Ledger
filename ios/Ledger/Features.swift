@@ -176,14 +176,11 @@ struct Rhythm: View {
     }
 }
 
-struct Analysis: View {
+struct Calibration: View {
     @EnvironmentObject var ledger: Ledger
     let day: Date
     let report: Report
-    @State private var range = 7
     var body: some View {
-        let top = report.lines.filter { $0.delta < 0 }.min { $0.delta < $1.delta }
-        let coverage = report.drain > 0 ? String(format: "%.0f%%", report.recovery / report.drain * 100) : "无消耗"
         let key = Book.key(day)
         Section("睡前 1 秒校准") {
             Text("今天账本算得准不准？").font(.headline)
@@ -198,25 +195,6 @@ struct Analysis: View {
             }.pickerStyle(.segmented).disabled(day != ledger.book.day(.now) || ledger.locked)
             Text("同日改选会替换上次反馈。下次换日后的消耗系数 \(ledger.book.scale(), specifier: "%.2f")。")
                 .font(.footnote)
-        }
-        Section("今日分析 · \(report.lines.count) 笔") {
-            Text("01｜精力都花哪儿了？\n" + (top.map { "单笔消耗最高的是\($0.entry.title)，共 \(Int(-$0.delta.rounded())) 点。" } ?? "暂无消耗记录。"))
-            DrainBreakdown(report: report)
-            Text("02｜今天的问题出在哪里？\n恢复覆盖率 \(coverage)。" + (report.energy < 35 ? "日末余量较低。" : "目前还有一些余量。"))
-            Text("03｜明天怎么调整？\n" + ((top?.entry.minutes ?? 0) > 90 ? "尝试拆分消耗最高的任务，中间留一段休息。" : "在主要任务后预留一段散步或放松时间。"))
-            Text("04｜数据可信度\n" + (report.sleep == nil ? "缺少主睡眠，按默认上限计算。" : "已计入主睡眠。漏记的活动仍会影响估算。"))
-            AIComment(report: report, detailed: true)
-                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.blue.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-        }
-        Section("阶段趋势") {
-            Picker("周期", selection: $range) { Text("7 天").tag(7); Text("30 天").tag(30) }.pickerStyle(.segmented)
-            let first = Calendar.current.date(byAdding: .day, value: 1 - range, to: day) ?? day
-            let rows = ledger.entries.filter { $0.day >= first && $0.day <= day }
-            let reports = Dictionary(grouping: rows, by: \.day).values.map { Report($0) }
-            Text("有记录 \(reports.count) 天 · 平均日末精力 \(reports.reduce(0) { $0 + $1.energy } / Double(max(1, reports.count)), specifier: "%.1f")")
-            let nights = reports.compactMap { $0.sleep?.minutes }
-            if !nights.isEmpty { Text("平均主睡眠 \(nights.reduce(0,+) / nights.count) 分钟") }
         }
     }
 }

@@ -102,3 +102,31 @@ pins.catalog[1].archived = true
 let pinnedBackup = try Book.decode(JSONEncoder().encode(pins))
 precondition(pinnedBackup.quick.map(\.id) == ["exercise","nap","walk","meal","math"])
 print("Quick activity migration and persistence checks passed")
+
+let samples = Dictionary(uniqueKeysWithValues: (0..<30).map { offset -> (Date, [Entry]) in
+    let time = calendar.date(byAdding: .day, value: -offset, to: noon)!
+    return (calendar.startOfDay(for: time), [Entry(.work, ending: time)])
+})
+let weekly = Insight(.week, through: date, grouped: samples)
+let monthly = Insight(.month, through: date, grouped: samples)
+precondition(weekly.unlocked && weekly.days.count == 7 && weekly.count == 7)
+precondition(monthly.unlocked && monthly.days.count == 30 && monthly.sections.count == 4)
+near(monthly.drain, 540)
+near(weekly.average, 82)
+let seven = Dictionary(uniqueKeysWithValues: samples.sorted { $0.key > $1.key }.prefix(7).map { ($0.key,$0.value) })
+precondition(!Insight(.week, through: date, grouped: seven).unlocked)
+precondition(Insight.correlation([(1,1),(2,2)]) == nil)
+precondition(Insight.correlation([(1,1),(1,2),(1,3)]) == nil)
+near(Insight.correlation([(1,3),(2,2),(3,1)])!, -1)
+let band = Insight.interval([10,20,30])!
+near(band.0, 20 - 1.96 * sqrt(100.0 / 3))
+near(band.1, 20 + 1.96 * sqrt(100.0 / 3))
+precondition(EnergyBand(0.8) == .high && EnergyBand(0.35) == .steady && EnergyBand(0.349) == .low)
+var assistant = Persona()
+let oldStyle = assistant.style
+assistant.merge(Persona.parse("你叫小雨，叫我阿遥；长期记忆：喜欢散步\n【离线语料】喝水\n休息"))
+precondition(assistant.name == "小雨" && assistant.call == "阿遥" && assistant.style == oldStyle)
+precondition(assistant.memory == "喜欢散步" && EnergyBand.low.messages(assistant) == ["喝水","休息"])
+assistant.merge(Persona.parse(#"{"speaking_style":"简短","custom_fallback_lines":["慢慢来"]}"#))
+precondition(assistant.style == "简短" && EnergyBand.high.messages(assistant).count > 1)
+print("Period thresholds, confidence interval, sleep correlation and persona checks passed")

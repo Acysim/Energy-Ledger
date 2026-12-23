@@ -4,11 +4,11 @@
 
 ## 运行
 
-1. 在 Mac 上用 Xcode 26打开 `ios/EnergyLedger.xcodeproj`。
+1. 在 Mac 上用 Xcode 26 打开 `ios/EnergyLedger.xcodeproj`。
 2. 选择 EnergyLedger 和 iOS 17 或更高版本的 iPhone 模拟器，按 ⌘R。无需安装第三方依赖。
 3. 真机运行时，在 Signing & Capabilities 选择自己的 Team，按需替换默认 Bundle ID `com.acysim.energyledger`。
 
-## 0.3.0 使用指南
+## 0.4.0 使用指南
 
 [Android 与 iOS 功能对照及真机验收项](PARITY.md)
 
@@ -20,7 +20,13 @@ GitHub Actions 在 `ios` 分支的工程或工作流更新后运行引擎测试�
 - **账本**支持 12 个预设和自定义活动、体感速记、精确时长、编辑、左滑删除、撤销、24 小时节奏和屏幕时间汇总。在「我的」中可以改名、调整顺序、归档、配置权重、查看或重置费率学习。换日时间可在 00:00 到 08:00 之间调整，仅影响新流水。
 - **补录**可输入“上午学两小时数学很累，午睡半小时”。离线按标点分段和关键词匹配，不识别的片段可能被跳过。日期和时长需核对，点击条目可修改，确认后整批写入。AI 补录仅在主动点击时发送文本和活动名。
 - **复盘**提供当日四段分析、体感校准、三维消耗、7 天和 30 天统计。偏高或偏低会从次日起将消耗系数加减 0.03，同日重选会替换之前的反馈。
-- **提醒酱**支持头像、称呼、性格、语气、记忆、触发规则、离线语料和 AI 解析。可在「我的」配置 DeepSeek、硅基流动、百炼、智谱、Kimi 或自定义 HTTPS 服务。建议通过获取模型列表选择可用模型。API 密钥按地址保存在钥匙串，备份不含密钥。主动请求点评会发送精力汇总、非睡眠活动名称和时长，启用角色时还会发送人设和记忆。无密钥时可用本地复盘和离线补录。
+- **提醒酱**支持头像、称呼、性格、语气、记忆、触发规则、离线语料和 AI 解析。可在「我的」配置 DeepSeek、硅基流动、百炼、智谱、Kimi 或自定义 HTTPS 服务。建议通过获取模型列表选择可用模型。API 密钥按地址保存在钥匙串，备份不含密钥。请求复盘点评会发送周期精力汇总和主要消耗分类，启用角色时日评还会发送人设与记忆。无密钥时可用本地复盘和离线补录。
+
+### 深度复盘与提醒酱
+
+- 周期截至首页选定日期。按不同逻辑日计数，有效日达到 8 天和 30 天分别解锁完整周报和月报。基础图表始终可看。月报将主睡眠配对到醒来日的结余，有至少三组且存在变化才估算相关性。负荷区间根据近期平均消耗的标准误估算，仅供安排任务参考。
+- 在「我的 → 提醒酱」粘贴人设，例如“你叫小雨，叫我阿遥；性格：开朗；记忆：喜欢散步”，可离线拆分并核对。离线语料每行一句，可自动轮换。AI 提醒默认手动，可主动开启按精力区间自动请求。启用后查看当天首页时发送角色设定、记忆及区间，可能产生费用。保存 AI 配置或替换账本会关闭自动请求。
+- 「我的 → AI 任务」可查看运行中的补录、人设解析、点评与提醒，取消请求或查阅最近 90 条缓存。中断后在原页面手动重试。切页继续执行，进入后台申请 [UIKit 额外时间](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)。iOS 可能终止执行，不保证后台常驻。任务状态、原始补录、人设输入和候选保存在本机受保护的独立文件，不随账本导出。恢复账本时清空这些状态。
 
 ### 睡眠和屏幕记录
 
@@ -39,7 +45,7 @@ GitHub Actions 在 `ios` 分支的工程或工作流更新后运行引擎测试�
 在 macOS 的 `ios` 目录运行以下命令，或查看仓库的 iOS 工作流。
 
 ```sh
-swiftc Ledger/Engine.swift Ledger/Book.swift Tests/main.swift -o /tmp/energy-ledger-tests
+swiftc Ledger/Engine.swift Ledger/Book.swift Ledger/Insights.swift Tests/main.swift -o /tmp/energy-ledger-tests
 /tmp/energy-ledger-tests
 xcodebuild -project EnergyLedger.xcodeproj -target EnergyLedger -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
 ```

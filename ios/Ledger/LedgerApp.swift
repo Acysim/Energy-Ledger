@@ -72,14 +72,16 @@ final class Ledger: ObservableObject {
 @main
 struct LedgerApp: App {
     @StateObject private var ledger = Ledger.shared
+    @StateObject private var jobs = AIJobs()
     var body: some Scene {
         WindowGroup {
-            Dashboard().environmentObject(ledger).tint(Palette.pink).environment(\.locale, Locale(identifier: "zh_CN"))
+            Dashboard().environmentObject(jobs).environmentObject(ledger).tint(Palette.pink).environment(\.locale, Locale(identifier: "zh_CN"))
         }
     }
 }
 
 struct Dashboard: View {
+    @EnvironmentObject var jobs: AIJobs
     @EnvironmentObject var ledger: Ledger
     @Environment(\.scenePhase) private var phase
     @State private var day = Entry.logicalDay(.now)
@@ -115,6 +117,12 @@ struct Dashboard: View {
             NavigationStack {
                 Form {
                     SettingsLinks(day: day)
+                    NavigationLink {
+                        JobMonitor()
+                    } label: {
+                        Label("AI 任务 · 运行中 \(jobs.running.count)", systemImage: "clock.arrow.circlepath")
+                    }
+                    if !jobs.warning.isEmpty { Text(jobs.warning).foregroundStyle(.orange) }
                     Section("本机数据 · \(ledger.entries.count) 条记录") {
                         Button("导出 JSON 备份") {
                             do { backup = try Backup(ledger.book); exporting = true }
@@ -139,7 +147,7 @@ struct Dashboard: View {
         .onAppear { refresh() }
         .onChange(of: ledger.book.cutoff) { _, _ in refresh() }
         .onReceive(clock) { _ in refresh() }
-        .onChange(of: phase) { _, value in if value == .active { refresh() } }
+        .onChange(of: phase) { _, value in if value == .active { jobs.reload(); refresh() } else { jobs.flush() } }
         .sheet(item: $draft) { item in
             Editor(item: item) { saved in
                 if ledger.save(saved) { day = min(saved.day, today); draft = nil }
@@ -164,7 +172,7 @@ struct Dashboard: View {
         }
         .confirmationDialog("用备份中的 \(pending?.entries.count ?? 0) 条记录替换整个账本？",
                             isPresented: showing($pending), titleVisibility: .visible, presenting: pending) { rows in
-            Button("替换账本", role: .destructive) { ledger.replace(rows) }
+            Button("替换账本", role: .destructive) { if ledger.replace(rows) { jobs.reset(); UserDefaults.standard.set(false, forKey: "warm.auto") } }
         }
         .alert("账本提示", isPresented: showing($ledger.error), presenting: ledger.error) { _ in
             Button("好") {}

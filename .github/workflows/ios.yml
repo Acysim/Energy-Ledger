@@ -25,8 +25,10 @@ jobs:
           "$xcode/Contents/Developer/usr/bin/xcodebuild" -version
       - name: Check energy engine
         run: |
-          swiftc Ledger/Engine.swift Ledger/Book.swift Tests/main.swift -o "$RUNNER_TEMP/engine-tests"
+          swiftc Ledger/Engine.swift Ledger/Book.swift Ledger/Insights.swift Tests/main.swift -o "$RUNNER_TEMP/engine-tests"
           "$RUNNER_TEMP/engine-tests"
+          swiftc -target "$(uname -m)-apple-macosx14.0" Ledger/Engine.swift Ledger/Book.swift Ledger/AIJobs.swift Tests/JobChecks.swift -o "$RUNNER_TEMP/job-tests"
+          "$RUNNER_TEMP/job-tests"
       - name: Build iPhone simulator app
         run: |
           xcodebuild -project EnergyLedger.xcodeproj -target EnergyLedger \
