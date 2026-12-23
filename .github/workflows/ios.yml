@@ -45,7 +45,7 @@ jobs:
           ditto "$RUNNER_TEMP/device/EnergyLedger.app" "$app"
           exe="$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
           test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
-          lipo -verify_arch arm64 "$exe"
+          lipo "$exe" -verify_arch arm64
           test ! -e "$app/_CodeSignature"
           test ! -e "$app/embedded.mobileprovision"
           if codesign -d "$exe" 2>/dev/null; then
