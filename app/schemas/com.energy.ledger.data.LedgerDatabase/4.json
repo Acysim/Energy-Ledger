@@ -1,0 +1,1359 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 4,
+    "identityHash": "d592a44d53ae801241f194ae7aacf766",
+    "entities": [
+      {
+        "tableName": "user_profile",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `display_name` TEXT NOT NULL, `day_cutoff_minutes` INTEGER NOT NULL DEFAULT 240, `base_max_energy` REAL NOT NULL DEFAULT 100.0, `min_max_energy` REAL NOT NULL DEFAULT 60.0, `global_drain_scale` REAL NOT NULL DEFAULT 1.0, `default_ema_alpha` REAL NOT NULL DEFAULT 0.20, `onboarding_start_date` TEXT NOT NULL, `schema_version` INTEGER NOT NULL DEFAULT 4, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayCutoffMinutes",
+            "columnName": "day_cutoff_minutes",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "240"
+          },
+          {
+            "fieldPath": "baseMaxEnergy",
+            "columnName": "base_max_energy",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "100.0"
+          },
+          {
+            "fieldPath": "minMaxEnergy",
+            "columnName": "min_max_energy",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "60.0"
+          },
+          {
+            "fieldPath": "globalDrainScale",
+            "columnName": "global_drain_scale",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "1.0"
+          },
+          {
+            "fieldPath": "defaultEmaAlpha",
+            "columnName": "default_ema_alpha",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.20"
+          },
+          {
+            "fieldPath": "onboardingStartDate",
+            "columnName": "onboarding_start_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "schemaVersion",
+            "columnName": "schema_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "4"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "activities",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `code` TEXT NOT NULL, `name` TEXT NOT NULL, `category` TEXT NOT NULL, `default_polarity` TEXT NOT NULL, `is_dual_attribute` INTEGER NOT NULL, `default_duration_min` INTEGER NOT NULL, `duration_curve_type` TEXT NOT NULL, `mental_weight` REAL NOT NULL, `physical_weight` REAL NOT NULL, `emotional_weight` REAL NOT NULL, `is_pinned_quick` INTEGER NOT NULL, `is_builtin` INTEGER NOT NULL, `sort_order` INTEGER NOT NULL, `is_archived` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "code",
+            "columnName": "code",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultPolarity",
+            "columnName": "default_polarity",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isDualAttribute",
+            "columnName": "is_dual_attribute",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultDurationMin",
+            "columnName": "default_duration_min",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationCurveType",
+            "columnName": "duration_curve_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mentalWeight",
+            "columnName": "mental_weight",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "physicalWeight",
+            "columnName": "physical_weight",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "emotionalWeight",
+            "columnName": "emotional_weight",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isPinnedQuick",
+            "columnName": "is_pinned_quick",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isBuiltin",
+            "columnName": "is_builtin",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sort_order",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isArchived",
+            "columnName": "is_archived",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_activities_code",
+            "unique": true,
+            "columnNames": [
+              "code"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_activities_code` ON `${TABLE_NAME}` (`code`)"
+          },
+          {
+            "name": "index_activities_is_archived_is_pinned_quick_sort_order",
+            "unique": false,
+            "columnNames": [
+              "is_archived",
+              "is_pinned_quick",
+              "sort_order"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_activities_is_archived_is_pinned_quick_sort_order` ON `${TABLE_NAME}` (`is_archived`, `is_pinned_quick`, `sort_order`)"
+          }
+        ]
+      },
+      {
+        "tableName": "activity_models",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`activity_id` TEXT NOT NULL, `polarity` TEXT NOT NULL, `prior_rate_per_hour` REAL NOT NULL, `learned_rate_per_hour` REAL NOT NULL, `rate_min` REAL NOT NULL, `rate_max` REAL NOT NULL, `ema_alpha` REAL NOT NULL, `ema_abs_error` REAL NOT NULL, `sample_count` INTEGER NOT NULL, `confidence_level` TEXT NOT NULL, `last_calibrated_at` INTEGER, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`activity_id`, `polarity`), FOREIGN KEY(`activity_id`) REFERENCES `activities`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED)",
+        "fields": [
+          {
+            "fieldPath": "activityId",
+            "columnName": "activity_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "polarity",
+            "columnName": "polarity",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priorRatePerHour",
+            "columnName": "prior_rate_per_hour",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "learnedRatePerHour",
+            "columnName": "learned_rate_per_hour",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rateMin",
+            "columnName": "rate_min",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rateMax",
+            "columnName": "rate_max",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "emaAlpha",
+            "columnName": "ema_alpha",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "emaAbsError",
+            "columnName": "ema_abs_error",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sampleCount",
+            "columnName": "sample_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "confidenceLevel",
+            "columnName": "confidence_level",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastCalibratedAt",
+            "columnName": "last_calibrated_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "activity_id",
+            "polarity"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "activities",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "activity_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "daily_states",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`logical_date` TEXT NOT NULL, `max_energy` REAL NOT NULL, `sleep_debt_penalty` REAL NOT NULL, `sleep_quality_bonus` REAL NOT NULL, `sleep_duration_min` INTEGER, `sleep_feedback_tier` INTEGER, `total_drain` REAL NOT NULL, `total_restore` REAL NOT NULL, `predicted_end_energy` REAL NOT NULL, `calibration_status` TEXT NOT NULL, `calibration_note` TEXT, `calibrated_at` INTEGER, `unlock_stage` TEXT NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`logical_date`))",
+        "fields": [
+          {
+            "fieldPath": "logicalDate",
+            "columnName": "logical_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxEnergy",
+            "columnName": "max_energy",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sleepDebtPenalty",
+            "columnName": "sleep_debt_penalty",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sleepQualityBonus",
+            "columnName": "sleep_quality_bonus",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sleepDurationMin",
+            "columnName": "sleep_duration_min",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sleepFeedbackTier",
+            "columnName": "sleep_feedback_tier",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "totalDrain",
+            "columnName": "total_drain",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalRestore",
+            "columnName": "total_restore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "predictedEndEnergy",
+            "columnName": "predicted_end_energy",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "calibrationStatus",
+            "columnName": "calibration_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "calibrationNote",
+            "columnName": "calibration_note",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "calibratedAt",
+            "columnName": "calibrated_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "unlockStage",
+            "columnName": "unlock_stage",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "logical_date"
+          ]
+        }
+      },
+      {
+        "tableName": "ai_parse_batches",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `logical_date` TEXT NOT NULL, `raw_input` TEXT NOT NULL, `parsed_items_json` TEXT NOT NULL, `model_name` TEXT NOT NULL, `prompt_version` TEXT NOT NULL, `status` TEXT NOT NULL, `token_usage_json` TEXT, `created_at` INTEGER NOT NULL, `confirmed_at` INTEGER, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "logicalDate",
+            "columnName": "logical_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawInput",
+            "columnName": "raw_input",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parsedItemsJson",
+            "columnName": "parsed_items_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modelName",
+            "columnName": "model_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "promptVersion",
+            "columnName": "prompt_version",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tokenUsageJson",
+            "columnName": "token_usage_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "confirmedAt",
+            "columnName": "confirmed_at",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_ai_parse_batches_logical_date_status",
+            "unique": false,
+            "columnNames": [
+              "logical_date",
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_ai_parse_batches_logical_date_status` ON `${TABLE_NAME}` (`logical_date`, `status`)"
+          }
+        ]
+      },
+      {
+        "tableName": "energy_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `logical_date` TEXT NOT NULL, `activity_id` TEXT NOT NULL, `activity_name_snapshot` TEXT NOT NULL, `polarity` TEXT NOT NULL, `feedback_tier` INTEGER NOT NULL, `started_at` INTEGER NOT NULL, `ended_at` INTEGER NOT NULL, `duration_min` INTEGER NOT NULL, `source` TEXT NOT NULL, `batch_id` TEXT, `crosses_day_cutoff` INTEGER NOT NULL, `energy_before` REAL NOT NULL, `energy_after` REAL NOT NULL, `delta_energy` REAL NOT NULL, `mental_delta` REAL NOT NULL, `physical_delta` REAL NOT NULL, `emotional_delta` REAL NOT NULL, `used_rate_per_hour` REAL NOT NULL, `model_confidence_snapshot` TEXT NOT NULL, `note` TEXT NOT NULL, `is_deleted` INTEGER NOT NULL DEFAULT 0, `deleted_at` INTEGER, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `external_ref_key` TEXT, `is_user_overridden` INTEGER NOT NULL DEFAULT 0, `package_name` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`logical_date`) REFERENCES `daily_states`(`logical_date`) ON UPDATE NO ACTION ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED, FOREIGN KEY(`activity_id`, `polarity`) REFERENCES `activity_models`(`activity_id`, `polarity`) ON UPDATE NO ACTION ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED, FOREIGN KEY(`batch_id`) REFERENCES `ai_parse_batches`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "logicalDate",
+            "columnName": "logical_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "activityId",
+            "columnName": "activity_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "activityNameSnapshot",
+            "columnName": "activity_name_snapshot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "polarity",
+            "columnName": "polarity",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "feedbackTier",
+            "columnName": "feedback_tier",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAt",
+            "columnName": "started_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedAt",
+            "columnName": "ended_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMin",
+            "columnName": "duration_min",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "batchId",
+            "columnName": "batch_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "crossesDayCutoff",
+            "columnName": "crosses_day_cutoff",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "energyBefore",
+            "columnName": "energy_before",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "energyAfter",
+            "columnName": "energy_after",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deltaEnergy",
+            "columnName": "delta_energy",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mentalDelta",
+            "columnName": "mental_delta",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "physicalDelta",
+            "columnName": "physical_delta",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "emotionalDelta",
+            "columnName": "emotional_delta",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "usedRatePerHour",
+            "columnName": "used_rate_per_hour",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modelConfidenceSnapshot",
+            "columnName": "model_confidence_snapshot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isDeleted",
+            "columnName": "is_deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "deletedAt",
+            "columnName": "deleted_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "externalRefKey",
+            "columnName": "external_ref_key",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isUserOverridden",
+            "columnName": "is_user_overridden",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "packageName",
+            "columnName": "package_name",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_energy_logs_logical_date_is_deleted_started_at_created_at_id",
+            "unique": false,
+            "columnNames": [
+              "logical_date",
+              "is_deleted",
+              "started_at",
+              "created_at",
+              "id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_energy_logs_logical_date_is_deleted_started_at_created_at_id` ON `${TABLE_NAME}` (`logical_date`, `is_deleted`, `started_at`, `created_at`, `id`)"
+          },
+          {
+            "name": "index_energy_logs_activity_id_polarity_is_deleted_created_at_id",
+            "unique": false,
+            "columnNames": [
+              "activity_id",
+              "polarity",
+              "is_deleted",
+              "created_at",
+              "id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_energy_logs_activity_id_polarity_is_deleted_created_at_id` ON `${TABLE_NAME}` (`activity_id`, `polarity`, `is_deleted`, `created_at`, `id`)"
+          },
+          {
+            "name": "index_energy_logs_batch_id",
+            "unique": false,
+            "columnNames": [
+              "batch_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_energy_logs_batch_id` ON `${TABLE_NAME}` (`batch_id`)"
+          },
+          {
+            "name": "index_energy_logs_external_ref_key",
+            "unique": true,
+            "columnNames": [
+              "external_ref_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_energy_logs_external_ref_key` ON `${TABLE_NAME}` (`external_ref_key`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "daily_states",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "logical_date"
+            ],
+            "referencedColumns": [
+              "logical_date"
+            ]
+          },
+          {
+            "table": "activity_models",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "activity_id",
+              "polarity"
+            ],
+            "referencedColumns": [
+              "activity_id",
+              "polarity"
+            ]
+          },
+          {
+            "table": "ai_parse_batches",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "batch_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "model_calibration_events",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `trigger_type` TEXT NOT NULL, `logical_date` TEXT NOT NULL, `log_id` TEXT, `activity_id` TEXT, `polarity` TEXT, `old_value` REAL NOT NULL, `new_value` REAL NOT NULL, `residual` REAL NOT NULL, `alpha_used` REAL NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`log_id`) REFERENCES `energy_logs`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED, FOREIGN KEY(`activity_id`, `polarity`) REFERENCES `activity_models`(`activity_id`, `polarity`) ON UPDATE NO ACTION ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "triggerType",
+            "columnName": "trigger_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "logicalDate",
+            "columnName": "logical_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "logId",
+            "columnName": "log_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "activityId",
+            "columnName": "activity_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "polarity",
+            "columnName": "polarity",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "oldValue",
+            "columnName": "old_value",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "newValue",
+            "columnName": "new_value",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "residual",
+            "columnName": "residual",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "alphaUsed",
+            "columnName": "alpha_used",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_model_calibration_events_log_id",
+            "unique": false,
+            "columnNames": [
+              "log_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_model_calibration_events_log_id` ON `${TABLE_NAME}` (`log_id`)"
+          },
+          {
+            "name": "index_model_calibration_events_activity_id_polarity_created_at",
+            "unique": false,
+            "columnNames": [
+              "activity_id",
+              "polarity",
+              "created_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_model_calibration_events_activity_id_polarity_created_at` ON `${TABLE_NAME}` (`activity_id`, `polarity`, `created_at`)"
+          },
+          {
+            "name": "index_model_calibration_events_logical_date_trigger_type",
+            "unique": false,
+            "columnNames": [
+              "logical_date",
+              "trigger_type"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_model_calibration_events_logical_date_trigger_type` ON `${TABLE_NAME}` (`logical_date`, `trigger_type`)"
+          },
+          {
+            "name": "index_model_calibration_events_created_at",
+            "unique": false,
+            "columnNames": [
+              "created_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_model_calibration_events_created_at` ON `${TABLE_NAME}` (`created_at`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "energy_logs",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "log_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "activity_models",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "activity_id",
+              "polarity"
+            ],
+            "referencedColumns": [
+              "activity_id",
+              "polarity"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "ai_reports",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `report_type` TEXT NOT NULL, `period_start` TEXT NOT NULL, `period_end` TEXT NOT NULL, `input_hash` TEXT NOT NULL, `metrics_snapshot_json` TEXT NOT NULL, `report_json` TEXT NOT NULL, `model_name` TEXT NOT NULL, `prompt_version` TEXT NOT NULL, `confidence_note` TEXT NOT NULL, `disclaimer_shown` INTEGER NOT NULL, `generation_status` TEXT NOT NULL, `is_latest` INTEGER NOT NULL, `token_usage_json` TEXT, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reportType",
+            "columnName": "report_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "periodStart",
+            "columnName": "period_start",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "periodEnd",
+            "columnName": "period_end",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "inputHash",
+            "columnName": "input_hash",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "metricsSnapshotJson",
+            "columnName": "metrics_snapshot_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reportJson",
+            "columnName": "report_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modelName",
+            "columnName": "model_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "promptVersion",
+            "columnName": "prompt_version",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "confidenceNote",
+            "columnName": "confidence_note",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "disclaimerShown",
+            "columnName": "disclaimer_shown",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "generationStatus",
+            "columnName": "generation_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isLatest",
+            "columnName": "is_latest",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tokenUsageJson",
+            "columnName": "token_usage_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_ai_reports_report_type_period_start_period_end_is_latest",
+            "unique": false,
+            "columnNames": [
+              "report_type",
+              "period_start",
+              "period_end",
+              "is_latest"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_ai_reports_report_type_period_start_period_end_is_latest` ON `${TABLE_NAME}` (`report_type`, `period_start`, `period_end`, `is_latest`)"
+          },
+          {
+            "name": "index_ai_reports_input_hash",
+            "unique": false,
+            "columnNames": [
+              "input_hash"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_ai_reports_input_hash` ON `${TABLE_NAME}` (`input_hash`)"
+          }
+        ]
+      },
+      {
+        "tableName": "app_energy_rules",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`package_name` TEXT NOT NULL, `app_label` TEXT NOT NULL, `category_tag` TEXT NOT NULL, `mapped_activity_id` TEXT NOT NULL, `default_polarity` TEXT NOT NULL, `default_rate_per_hour` REAL NOT NULL, `default_feedback_tier` INTEGER NOT NULL DEFAULT 2, `overtime_decay_min` INTEGER NOT NULL DEFAULT 90, `late_night_flip_drain` INTEGER NOT NULL DEFAULT 1, `min_threshold_min` INTEGER NOT NULL DEFAULT 5, `auto_import_enabled` INTEGER NOT NULL DEFAULT 1, `is_ignored` INTEGER NOT NULL DEFAULT 0, `updated_at` TEXT NOT NULL, PRIMARY KEY(`package_name`), FOREIGN KEY(`mapped_activity_id`) REFERENCES `activities`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "packageName",
+            "columnName": "package_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "appLabel",
+            "columnName": "app_label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "categoryTag",
+            "columnName": "category_tag",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mappedActivityId",
+            "columnName": "mapped_activity_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultPolarity",
+            "columnName": "default_polarity",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultRatePerHour",
+            "columnName": "default_rate_per_hour",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultFeedbackTier",
+            "columnName": "default_feedback_tier",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "2"
+          },
+          {
+            "fieldPath": "overtimeDecayMin",
+            "columnName": "overtime_decay_min",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "90"
+          },
+          {
+            "fieldPath": "lateNightFlipDrain",
+            "columnName": "late_night_flip_drain",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "minThresholdMin",
+            "columnName": "min_threshold_min",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "5"
+          },
+          {
+            "fieldPath": "autoImportEnabled",
+            "columnName": "auto_import_enabled",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "isIgnored",
+            "columnName": "is_ignored",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "package_name"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_app_energy_rules_mapped_activity_id",
+            "unique": false,
+            "columnNames": [
+              "mapped_activity_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_app_energy_rules_mapped_activity_id` ON `${TABLE_NAME}` (`mapped_activity_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "activities",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "mapped_activity_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "auto_sleep_sessions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `logical_date` TEXT NOT NULL, `sleep_type` TEXT NOT NULL, `inferred_bedtime` TEXT NOT NULL, `inferred_waketime` TEXT NOT NULL, `raw_span_min` INTEGER NOT NULL, `mid_night_wake_count` INTEGER NOT NULL DEFAULT 0, `mid_night_screen_min` INTEGER NOT NULL DEFAULT 0, `effective_sleep_min` INTEGER NOT NULL, `signals_json` TEXT NOT NULL, `confidence_score` REAL NOT NULL, `status` TEXT NOT NULL DEFAULT 'auto_imported', `linked_log_id` TEXT, `created_at` TEXT NOT NULL, `updated_at` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`logical_date`) REFERENCES `daily_states`(`logical_date`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`linked_log_id`) REFERENCES `energy_logs`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "logicalDate",
+            "columnName": "logical_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sleepType",
+            "columnName": "sleep_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "inferredBedtime",
+            "columnName": "inferred_bedtime",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "inferredWaketime",
+            "columnName": "inferred_waketime",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawSpanMin",
+            "columnName": "raw_span_min",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "midNightWakeCount",
+            "columnName": "mid_night_wake_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "midNightScreenMin",
+            "columnName": "mid_night_screen_min",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "effectiveSleepMin",
+            "columnName": "effective_sleep_min",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "signalsJson",
+            "columnName": "signals_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "confidenceScore",
+            "columnName": "confidence_score",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'auto_imported'"
+          },
+          {
+            "fieldPath": "linkedLogId",
+            "columnName": "linked_log_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_auto_sleep_sessions_logical_date",
+            "unique": false,
+            "columnNames": [
+              "logical_date"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_auto_sleep_sessions_logical_date` ON `${TABLE_NAME}` (`logical_date`)"
+          },
+          {
+            "name": "index_auto_sleep_sessions_linked_log_id",
+            "unique": false,
+            "columnNames": [
+              "linked_log_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_auto_sleep_sessions_linked_log_id` ON `${TABLE_NAME}` (`linked_log_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "daily_states",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "logical_date"
+            ],
+            "referencedColumns": [
+              "logical_date"
+            ]
+          },
+          {
+            "table": "energy_logs",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "linked_log_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "companion_profile",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `persona` TEXT NOT NULL, `personality` TEXT NOT NULL, `speaking_style` TEXT NOT NULL, `user_call_name` TEXT NOT NULL, `memory` TEXT NOT NULL, `warm_message_rules` TEXT NOT NULL, `custom_fallback_lines` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "persona",
+            "columnName": "persona",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "personality",
+            "columnName": "personality",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "speakingStyle",
+            "columnName": "speaking_style",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "userCallName",
+            "columnName": "user_call_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "memory",
+            "columnName": "memory",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "warmMessageRules",
+            "columnName": "warm_message_rules",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customFallbackLines",
+            "columnName": "custom_fallback_lines",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd592a44d53ae801241f194ae7aacf766')"
+    ]
+  }
+}

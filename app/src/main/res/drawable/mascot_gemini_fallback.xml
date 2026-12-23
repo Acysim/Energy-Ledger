@@ -1,0 +1,53 @@
+<!-- Standalone vector fallback when the optional mascot_gemini artwork is absent. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="88dp" android:height="88dp"
+    android:viewportWidth="128" android:viewportHeight="128">
+
+    <path android:fillColor="#DDF5FE" android:pathData="M0,0 H128 V128 H0 Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M12,28 Q13,21 19,20 Q13,19 12,12 Q11,19 5,20 Q11,21 12,28 Z M112,57 Q113,52 118,51 Q113,50 112,45 Q111,50 106,51 Q111,52 112,57 Z"/>
+
+    <!-- Bob and loose ends behind the shoulders. -->
+    <path android:fillColor="#676AAE" android:pathData="M7,97 Q14,91 12,68 C8,33 29,10 59,10 Q65,1 79,3 Q70,5 68,10 C102,11 118,34 116,70 Q115,90 123,97 Q116,98 111,95 Q114,106 119,109 C92,126 32,126 9,109 Q15,104 16,95 Q12,98 7,97 Z"/>
+    <path android:fillColor="#8989DA" android:pathData="M14,103 Q20,97 18,74 L108,66 Q109,95 115,104 Q107,102 104,98 L103,111 Q61,126 22,109 L25,100 Q20,104 14,103 Z"/>
+    <path android:fillColor="#555F9F" android:pathData="M31,83 Q62,90 99,82 L96,111 Q66,119 31,109 Z"/>
+    <path android:fillColor="#FFF2E8" android:pathData="M54,97 H74 V112 L64,121 L54,112 Z"/>
+    <path android:fillColor="#F4BEBA" android:pathData="M54,99 H74 V109 Q64,115 54,109 Z"/>
+    <path android:fillColor="#F7FCFF" android:pathData="M21,129 Q28,113 51,108 L64,117 L77,108 Q100,113 107,129 Z"/>
+    <path android:fillColor="#70CCF5" android:pathData="M30,116 L47,108 L64,118 L81,108 L98,116 L81,128 H47 Z"/>
+    <path android:fillColor="#546DBD" android:pathData="M54,117 L64,121 L74,117 L74,128 L64,125 L54,128 Z"/>
+    <path android:fillColor="#FFF4B1" android:pathData="M64,116 L66,120 L70,122 L66,124 L64,128 L62,124 L58,122 L62,120 Z"/>
+
+    <!-- Face. -->
+    <path android:fillColor="#F2B8B8" android:pathData="M26,66 C10,65 14,91 30,89 L36,76 Z M102,66 C118,65 114,91 98,89 L92,76 Z"/>
+    <path android:fillColor="#F9D7D1" android:pathData="M21,58 C21,28 42,20 64,20 C95,20 107,36 107,61 L103,82 C100,99 77,108 64,109 C51,108 28,99 25,82 Z"/>
+    <path android:fillColor="#FFF3EA" android:pathData="M26,63 L53,48 L80,47 L102,66 L101,82 C96,99 75,107 64,107 C53,107 32,99 27,82 Z"/>
+    <path android:fillColor="#FFA6B7" android:fillAlpha="0.62" android:pathData="M27,87 C27,82 44,82 44,87 C44,92 27,92 27,87 Z M84,87 C84,82 101,82 101,87 C101,92 84,92 84,87 Z"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FA889F" android:strokeWidth="1.5" android:strokeLineCap="round" android:pathData="M34,86 L33,88 M38,86 L37,88 M91,86 L90,88 M95,86 L94,88"/>
+    <path android:fillColor="#00000000" android:strokeColor="#98789C" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M36,60 Q42,56 49,58 M79,58 Q86,56 92,60"/>
+
+    <!-- Irises, lashes and reflected light. -->
+    <path android:fillColor="#FFFFFF" android:pathData="M33,76 C33,56 56,58 56,76 Q56,86 45,86 Q33,86 33,76 Z M72,76 C72,58 95,56 95,76 Q95,86 83,86 Q72,86 72,76 Z"/>
+    <path android:fillColor="#414C92" android:pathData="M37,74 C37,59 54,60 54,74 C54,89 37,90 37,74 Z M74,74 C74,60 91,59 91,74 C91,90 74,89 74,74 Z"/>
+    <path android:fillColor="#528EED" android:pathData="M38,75 Q46,70 53,75 C53,87 38,88 38,75 Z M75,75 Q82,70 90,75 C90,88 75,87 75,75 Z"/>
+    <path android:fillColor="#343E80" android:pathData="M42,72 C42,64 50,64 50,72 C50,81 42,81 42,72 Z M78,72 C78,64 86,64 86,72 C86,81 78,81 78,72 Z"/>
+    <path android:fillColor="#7DEDFB" android:pathData="M39,78 Q45,83 52,78 Q46,89 39,78 Z M76,78 Q83,83 89,78 Q82,89 76,78 Z"/>
+    <path android:fillColor="#3C396B" android:pathData="M31,63 L36,66 Q48,56 55,70 Q41,60 34,75 Q34,71 35,69 Z M97,63 L92,66 Q80,56 73,70 Q87,60 94,75 Q94,71 93,69 Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M38,70 C38,65 45,65 45,70 C45,75 38,75 38,70 Z M75,70 C75,65 82,65 82,70 C82,75 75,75 75,70 Z M48,77 Q50,73 52,77 Q50,81 48,77 Z M85,77 Q87,73 89,77 Q87,81 85,77 Z"/>
+    <path android:fillColor="#CF6B85" android:pathData="M57,89 Q64,92 71,89 C70,100 58,100 57,89 Z"/>
+    <path android:fillColor="#FF9BAC" android:pathData="M59,94 Q64,91 69,94 Q64,100 59,94 Z"/>
+
+    <!-- Side locks and swept fringe. -->
+    <path android:fillColor="#7476C4" android:pathData="M28,42 Q39,49 30,66 Q24,96 36,105 Q15,95 14,63 Z M97,39 Q92,54 99,68 Q104,93 93,104 Q113,95 114,61 Z"/>
+    <path android:fillColor="#ABADF4" android:pathData="M19,50 L31,49 Q22,79 29,95 Q14,81 19,50 Z M109,49 L98,46 Q108,78 100,95 Q115,81 109,49 Z"/>
+    <path android:fillColor="#8B8ADB" android:pathData="M13,63 C9,28 38,9 62,11 C101,9 119,38 114,70 C104,58 93,57 84,42 Q87,52 95,56 Q79,56 71,44 Q68,56 55,63 Q58,56 57,47 Q48,57 34,58 L42,48 Q22,58 17,68 Z"/>
+    <path android:fillColor="#AEAEF2" android:pathData="M15,55 C16,25 38,12 63,12 Q110,12 114,61 Q98,54 82,31 Q82,43 89,51 Q74,45 70,34 Q68,49 59,56 L58,39 Q49,52 40,54 L47,42 Q27,52 17,60 Z"/>
+    <path android:fillColor="#B9C9FF" android:pathData="M21,38 C30,19 53,11 73,15 Q93,16 105,35 Q90,23 68,25 Q45,22 21,38 Z"/>
+    <path android:fillColor="#8791D9" android:pathData="M66,13 Q49,19 43,37 Q46,18 66,13 Z M71,14 Q86,19 93,35 Q89,17 71,14 Z M31,74 Q23,86 39,100 Q28,87 31,74 Z M99,75 Q104,91 89,101 Q99,88 99,75 Z"/>
+    <path android:fillColor="#E8F7FF" android:pathData="M21,41 Q32,28 43,29 L38,35 Q31,35 21,41 Z M49,31 L53,25 L63,24 L60,29 Z M65,28 L68,24 L75,25 L75,29 Z M92,30 Q104,33 107,43 L96,37 Z"/>
+
+    <!-- Gemini four-point star barrette. -->
+    <path android:fillColor="#FFFFFF" android:pathData="M27,34 Q29,45 39,46 Q30,49 27,59 Q25,49 15,47 Q25,44 27,34 Z"/>
+    <path android:fillColor="#FFD16D" android:pathData="M27,39 Q29,45 35,46 Q29,48 27,54 Q25,48 20,47 Q25,45 27,39 Z"/>
+    <path android:fillColor="#F3FDFF" android:pathData="M38,38 L40,42 L44,44 L40,46 L38,50 L36,46 L32,44 L36,42 Z M108,9 Q110,19 118,20 Q110,22 108,30 Q106,22 98,20 Q106,19 108,9 Z"/>
+    <path android:fillColor="#5BD2F4" android:pathData="M108,13 Q109,19 114,20 Q109,21 108,26 Q107,21 102,20 Q107,19 108,13 Z"/>
+</vector>
