@@ -123,6 +123,7 @@ struct Home: View {
     @Binding var draft: Entry?
     @Binding var deleting: Entry?
     @State private var showDate = false
+    @State private var showCutoff = false
     @State private var showCatalog = false
     @State private var showAll = false
     @State private var quick: Entry?
@@ -180,6 +181,10 @@ struct Home: View {
                 Button("回到今天") { day = today; showDate = false }.primaryAction()
             }.padding().presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showCutoff) {
+            NavigationStack { CutoffView(minutes: ledger.book.cutoff) }
+                .presentationDetents([.medium, .large])
+        }
         .sheet(isPresented: $showCatalog) {
             NavigationStack { CatalogView().toolbar { ToolbarItem(placement: .cancellationAction) {
                 Button("完成") { showCatalog = false }
@@ -235,9 +240,7 @@ struct Home: View {
                 Button(action: undo) { Image(systemName: "arrow.uturn.backward").glassControl() }
                     .accessibilityLabel("撤销").buttonStyle(.plain)
             }
-            NavigationLink {
-                CutoffView(minutes: ledger.book.cutoff).toolbar(.visible, for: .navigationBar)
-            } label: {
+            Button { showCutoff = true } label: {
                 Text(String(format: "%02d:%02d 日切", ledger.book.cutoff / 60, ledger.book.cutoff % 60))
                     .font(.caption).foregroundStyle(.secondary).glassControl()
             }.buttonStyle(.plain).disabled(ledger.locked)
@@ -372,6 +375,7 @@ private struct EnergyChart: View {
         let start = calendar.date(bySettingHour: cutoff / 60, minute: cutoff % 60, second: 0, of: day) ?? day
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
         let ticks = (0...4).map { start.addingTimeInterval(Double($0) * end.timeIntervalSince(start) / 4) }
+        VStack(spacing: 4) {
         Chart {
             RuleMark(y: .value("上限", report.cap))
                 .foregroundStyle(Palette.blue.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4,4]))
@@ -384,8 +388,18 @@ private struct EnergyChart: View {
             }
         }
         .chartXScale(domain: start...end).chartYScale(domain: 0...report.cap)
-        .chartXAxis { AxisMarks(values: ticks) { AxisValueLabel(format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute()) } }
+        .chartXAxis(.hidden)
         .chartYAxis { AxisMarks(position: .leading, values: [0.0,report.cap / 2,report.cap]) }
-        .frame(height: 126)
+        .frame(height: 112)
+        HStack(spacing: 0) {
+            ForEach(ticks, id: \.self) { tick in
+                if tick != start { Spacer(minLength: 2) }
+                Text(String(format: "%02d:%02d", calendar.component(.hour, from: tick),
+                            calendar.component(.minute, from: tick)))
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+        }.padding(.leading, 16)
+        }
     }
 }
