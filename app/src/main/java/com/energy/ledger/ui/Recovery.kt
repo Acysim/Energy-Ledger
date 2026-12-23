@@ -39,11 +39,12 @@ internal class Recovery(private val app: Application, private val vm: LedgerView
     suspend fun snapshot(): Backup = withContext(Dispatchers.IO) {
         val image = CompanionAvatar.exportJpeg(app)
         val prefs = vm.settings.values.first()
+        val sources = updates.getString("sources", "").orEmpty()
         val options = BackupPreferences(prefs.bubble, prefs.preferNoThinking, vm.collector.prefs.first(),
             if (image != null) BackupPreferences.AVATAR else null, image,
             app.getSharedPreferences("companion_avatar", Context.MODE_PRIVATE).getBoolean("use_vector", false),
-            updates.getString("sources", "").orEmpty().lines().map { it.trim() }
-                .filter(BackupPreferences::portableSource), updates.getBoolean("auto_check", false), silent.value)
+            sources.lines().map { it.trim() }.filter(BackupPreferences::portableSource),
+            sources.isBlank() || updates.getBoolean("auto_check", false), silent.value)
         options.validate()
         Backup.capture(vm.ledger.db).copy(preferences = options)
     }
@@ -132,10 +133,11 @@ internal class Recovery(private val app: Application, private val vm: LedgerView
                         vm.collector.save(options.collection)
                         // Do not silently opt in to fetching remote addresses from an imported file.
                         val urls = options.updateSources.joinToString("\n")
-                        val trusted = urls == updates.getString("sources", "")
+                        val trusted = urls.isBlank() || (urls == updates.getString("sources", "") &&
+                            updates.getBoolean("auto_check", false) && options.autoCheck)
                         updates.edit().putString("sources", urls)
-                            .putBoolean("auto_check", trusted && options.autoCheck).apply()
-                        if (!trusted && options.autoCheck) message += "，请核对更新源后开启自动检查"
+                            .putBoolean("auto_check", trusted).apply()
+                        if (!trusted) message += "，暂用内置更新源。请在「关于与云更新」核对自定义地址后点「信任并保存」"
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

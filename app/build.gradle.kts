@@ -16,8 +16,8 @@ android {
         applicationId = "com.energy.ledger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "2.7"
+        versionCode = 12
+        versionName = "2.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }

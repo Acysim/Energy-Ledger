@@ -2,6 +2,8 @@ package com.energy.ledger.data
 
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -36,6 +38,66 @@ class CloudUpdatesTest {
         assertTrue(release.copy(versionName = "1").isNewerThan(6))
         assertFalse(release.copy(versionName = "99.99").isNewerThan(7))
         assertFalse(release.isNewerThan(8))
+    }
+
+    @Test fun ignoreBlocksAutomaticReminderButNotNewerManualOrForcedUpdates() {
+        assertFalse(release.shouldOffer(6, 7, manual = false))
+        assertTrue(release.shouldOffer(6, 7, manual = true))
+        assertTrue(release.copy(forceUpdate = true).shouldOffer(6, 7, manual = false))
+        assertTrue(release.copy(versionCode = 8).shouldOffer(6, 7, manual = false))
+        assertFalse(release.copy(forceUpdate = true).shouldOffer(7, 7, manual = true))
+    }
+
+    private fun manifest(code: Int, extra: String = "") =
+        """{"versionCode":$code,"versionName":"2.8","publishedAt":"2026-12-23",
+            "apkUrls":["https://cdn.example/app.apk"],"apkSizeBytes":3,"sha256":"$abcSha"$extra}"""
+
+    @Test fun missingEmptyOrUnsafePanDetailsKeepInAppUpdatesAvailable() {
+        for (field in listOf("", ""","panDownload":null""", ""","panDownload":{}""",
+            ""","panDownload":{"url":"  ","code":"xx"}""", ""","panDownload":{"url":null}""",
+            ""","panDownload":{"url":"intent://unexpected"}""",
+            ""","panDownload":{"url":"https://name:password@pan.example.com"}""")) {
+            val info = client { it.reply(manifest(7, field)) }.check(mirrors, 6)
+            assertNull(info.panDownload)
+            assertEquals(abcSha, info.sha256)
+            assertEquals(3L, info.apkSizeBytes)
+        }
+    }
+
+    @Test fun panLinksKeepShareFragmentsAndUseOptionalCodeAndLabel() {
+        val link = "https://pan.example.com/share?a=1#abcd"
+        fun readPan(details: String) = client { it.reply(manifest(7, ""","panDownload":$details""")) }
+            .check(mirrors, 6).panDownload
+        assertEquals(PanDownload("蓝奏云网盘下载", link, "a1b2"),
+            readPan("""{"label":"蓝奏云网盘下载","url":" $link ","code":" a1b2 "}"""))
+        assertEquals(PanDownload("网盘下载", link), readPan("""{"url":"$link","label":" ","code":null}"""))
+    }
+
+    @Test fun defaultListAndTimeoutAreAppliedInOrderEvenWhenFirstMirrorIsIgnored() {
+        val expected = listOf(
+            "https://cdn.jsdelivr.net/gh/Acysim/Energy-Ledger@main/docs/update-manifest.json",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/Acysim/Energy-Ledger/main/docs/update-manifest.json",
+            "https://raw.githubusercontent.com/Acysim/Energy-Ledger/main/docs/update-manifest.json"
+        )
+        assertTrue(customUpdateSources("  \n ").isEmpty())
+        assertEquals(expected, updateSources("\n  "))
+        val requests = mutableListOf<String>()
+        val service = CloudUpdates(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals(TimeUnit.SECONDS.toNanos(8), chain.call().timeout().timeoutNanos())
+            assertEquals("no-cache", request.header("Cache-Control"))
+            requests += request.url.toString()
+            when (requests.size) {
+                1 -> request.reply(manifest(7))
+                2 -> throw java.net.SocketTimeoutException()
+                else -> request.reply(manifest(8))
+            }
+        }.build())
+        assertEquals(8, service.check(emptyList(), 6, ignoredCode = 7).versionCode)
+        assertEquals(expected, requests)
+        requests.clear()
+        assertEquals(7, service.check(emptyList(), 6, ignoredCode = 7, manual = true).versionCode)
+        assertEquals(expected.take(1), requests)
     }
 
     @Test fun sourceListTrimsDuplicatesAndRejectsPasswordOrHttp() {
@@ -76,7 +138,9 @@ class CloudUpdatesTest {
         assertEquals(abcSha, "abc".byteInputStream().use { it.updateSha256() })
         var checked = 0
         var lastProgress = 0L
+        val requested = mutableListOf<String>()
         val service = client { request ->
+            requested += request.url.toString()
             request.reply(if (request.url.host == "cdn.example") "bad" else "abc")
         }
         val result = service.download(release.copy(sha256 = abcSha.uppercase()), temp.root, {
@@ -86,6 +150,7 @@ class CloudUpdatesTest {
         assertEquals(1, checked)
         assertEquals("abc", result.readText())
         assertEquals(3L, lastProgress)
+        assertEquals(mirrors, requested)
     }
 
     @Test fun badChecksumNeverReachesPackageInspectionOrProvider() {
@@ -131,13 +196,41 @@ class CloudUpdatesTest {
         assertEquals("abc", result.readText())
     }
 
-    @Test fun packageRejectionEvenWithoutHashPreventsInstallation() {
+    @Test fun missingHashAndIncorrectSizeBothPreventInstallation() {
         val service = client { it.reply("abc") }
-        assertThrows(UpdateFailure::class.java) {
-            service.download(release.copy(sha256 = null), temp.root, {
-                throw UpdateFailure("签名不一致")
-            }) { _, _, _ -> }
+        for (invalid in listOf(release.copy(sha256 = null), release.copy(apkSizeBytes = 4))) {
+            assertThrows(UpdateFailure::class.java) {
+                service.download(invalid, temp.root, { fail("invalid file") }) { _, _, _ -> }
+            }
         }
         assertTrue(File(temp.root, "verified-updates").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun verifiedHashStillRequiresPackageInspection() {
+        val service = client { it.reply("abc") }
+        assertThrows(UpdateFailure::class.java) {
+            service.download(release, temp.root, { throw UpdateFailure("签名不一致") }) { _, _, _ -> }
+        }
+        assertTrue(File(temp.root, "verified-updates").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun cancellationStopsCurrentCallAndDoesNotTryAnotherMirror() {
+        var calls = 0
+        lateinit var service: CloudUpdates
+        service = CloudUpdates(OkHttpClient.Builder().addInterceptor { chain ->
+            calls++
+            if (calls == 1) {
+                service.cancelDownload()
+                assertTrue(chain.call().isCanceled())
+                throw IOException("cancelled")
+            }
+            chain.request().reply("abc")
+        }.build())
+        assertThrows(CancellationException::class.java) {
+            service.download(release, temp.root, { fail("cancelled") }) { _, _, _ -> }
+        }
+        assertEquals(1, calls)
+        assertEquals("abc", service.download(release, temp.root, {}) { _, _, _ -> }.readText())
+        assertEquals(2, calls)
     }
 }
