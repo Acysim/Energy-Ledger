@@ -130,3 +130,37 @@ precondition(assistant.memory == "喜欢散步" && EnergyBand.low.messages(assis
 assistant.merge(Persona.parse(#"{"speaking_style":"简短","custom_fallback_lines":["慢慢来"]}"#))
 precondition(assistant.style == "简短" && EnergyBand.high.messages(assistant).count > 1)
 print("Period thresholds, confidence interval, sleep correlation and persona checks passed")
+
+let mixed = LocalParser.parse("做陶艺40分钟，学习一小时", day: date, book: Book(), retainUnknown: true)
+precondition(mixed.count == 2 && mixed[0].unmatched != nil && mixed[1].unmatched == nil)
+let remapped = mixed[0].rematched(to: Template(.walk), cutoff: 120)
+precondition(remapped.valid && remapped.restore && remapped.minutes == 40 && remapped.unmatched == nil)
+var usage = Book()
+func moment(_ seconds: Int) -> Date { noon.addingTimeInterval(Double(seconds)) }
+precondition(usage.closeVisit(rule: rule, start: noon, end: moment(100)) == .pending)
+let savedVisits = try JSONEncoder().encode(usage)
+usage = try Book.decode(savedVisits)
+precondition(usage.closeVisit(rule: rule, start: moment(280), end: moment(360)) == .recorded)
+precondition(usage.entries[0].minutes == 3 && usage.entries[0].end == moment(360))
+precondition(usage.closeVisit(rule: rule, start: moment(370), end: moment(430)) == .merged)
+precondition(usage.entries.count == 1 && usage.entries[0].minutes == 4)
+precondition(usage.closeVisit(rule: rule, start: moment(611), end: moment(800)) == .recorded)
+precondition(usage.entries.count == 2 && usage.valid)
+let sleeps = sleepCandidates(spans + [DateInterval(start: moment(3600), duration: 1800)],
+                             day: date, cutoff: 240, beds: [DateInterval(start: moment(-15000), duration: 15000)])
+precondition(sleeps.count == 2 && sleeps[0].interruptions == 1 && sleeps[0].bedtime == moment(-15000))
+precondition(sleeps[1].activity == .nap && sleeps[1].minutes == 30)
+var exercise = Entry(.exercise, ending: noon)
+var coaching = Book()
+exercise.tier = 3
+coaching.record([exercise])
+var relaxed = Entry(.exercise, ending: noon)
+relaxed.restore = true
+relaxed.tier = 1
+coaching.record([relaxed])
+let recoveryRate = coaching.learned(relaxed)
+precondition(recoveryRate != 17 && coaching.learned(exercise) != 18)
+coaching.trackResets = [exercise.track: Date.distantFuture]
+near(coaching.learned(exercise),18)
+near(coaching.learned(relaxed),recoveryRate)
+print("Unmatched input, session merging, sleep, naps and independent resets passed")

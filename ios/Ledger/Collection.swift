@@ -29,14 +29,18 @@ struct TrackUsage: AppIntent {
         guard let start = defaults.object(forKey: key) as? Date else {
             return .result(dialog: "没有对应的开始记录。")
         }
-        let minutes = Int(Date().timeIntervalSince(start) / 60)
-        guard minutes >= rule.threshold, let row = rule.entry(start: start, minutes: minutes, cutoff: store.book.cutoff) else {
-            defaults.removeObject(forKey: key)
-            return .result(dialog: "已忽略短时、超时或不计入的记录。")
+        var next = store.book
+        let status = next.closeVisit(rule: rule, start: start, end: .now)
+        if status != .ignored && !store.replace(next) {
+            return .result(dialog: "保存失败，请打开账本检查。")
         }
-        guard store.save(row) else { return .result(dialog: "保存失败，请打开账本检查。") }
         defaults.removeObject(forKey: key)
-        return .result(dialog: "已记录使用时长。")
+        switch status {
+        case .ignored: return .result(dialog: "已忽略该记录。")
+        case .pending: return .result(dialog: "暂存短时使用，三分钟内再次打开可合并。")
+        case .merged: return .result(dialog: "已合并连续使用记录。")
+        case .recorded: return .result(dialog: "已记录使用时长。")
+        }
     }
 }
 
@@ -46,7 +50,7 @@ struct CollectionView: View {
     @AppStorage("sleep.suggest") private var suggest = false
     @State private var busy = false
     @State private var status = ""
-    @State private var night: Entry?
+    @State private var nights: [Entry] = []
     @State private var rule: ScreenRule?
     @State private var search = ""
     @State private var minutes = 30
@@ -57,30 +61,27 @@ struct CollectionView: View {
             Section("Apple 健康 · \(Book.key(day))") {
                 Toggle("回到首页时检查当日睡眠", isOn: $suggest)
                 Text("开启后回到前台会请求健康读取授权，找到睡眠会在账本显示待确认建议。").font(.caption)
-                Button("读取主睡眠") {
+                Button("读取主睡眠与午睡") {
+                    nights = []
                     busy = true
                     Task {
                         defer { busy = false }
                         do {
                             let result = try await SleepReader.read(day, cutoff: ledger.book.cutoff)
-                            night = result
-                            status = result == nil ? "没有可用睡眠记录，请检查授权、数据来源和所选日期。" : ""
+                            nights = result
+                            status = result.isEmpty ? "没有可用睡眠记录，请检查授权、数据来源和所选日期。" : ""
                         } catch { status = "读取失败，请确认签名包含 HealthKit 权限。\n\(error.localizedDescription)" }
                     }
                 }.disabled(busy)
                 if busy { ProgressView() }
                 if !status.isEmpty { Text(status).font(.footnote) }
-                if let row = night {
-                    Text("醒来 \(row.end, style: .time) · 实睡 \(row.minutes) 分钟")
-                    let exists = ledger.entries.contains { $0.day == row.day && $0.activity == .sleep }
-                    Button(exists ? "已有主睡眠，已跳过" : "确认记入") {
-                        if ledger.save(row) { night = nil; status = "已保存" }
-                    }.disabled(exists)
+                ForEach(nights) { row in
+                    SleepCandidateRow(row: row)
                 }
-                Text("仅读取已睡着的样本，合并重叠时段和不超过 15 分钟的间隔，扣除清醒时间。未配置健康权限时可手动速记。").font(.caption)
+                Text("读取睡眠和可用的卧床时段。午睡需在 12:00–16:30 内持续 20–120 分钟。实睡按睡眠样本计算，合并重叠时段和不超过 15 分钟的间隔，扣除清醒时间。未配置健康权限时可手动速记。").font(.caption)
             }
             Section("App 使用规则") {
-                Text("在「快捷指令 → 自动化 → App」分别创建打开和关闭自动化。选择立即运行，添加「精力账本 · 记录 App 使用」，填写相同规则名和对应事件。达到规则时长后自动记账。").font(.footnote)
+                Text("在「快捷指令 → 自动化 → App」分别创建打开和关闭自动化。选择立即运行，添加「精力账本 · 记录 App 使用」，填写相同规则名和对应事件。同一逻辑日内，间隔不超过 3 分钟的使用片段合并，扣除空档，达到门槛后入账。").font(.footnote)
                 TextField("搜索规则", text: $search)
                 ForEach(ledger.book.rules.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { r in
                     Button { rule = r } label: { LabeledContent(r.name, value: "\(r.mode) · \(Int(r.hourly))/小时") }
@@ -123,6 +124,11 @@ struct RuleEditor: View {
                 Picker("计入方式", selection: $rule.mode) {
                     ForEach(["恢复","消耗","忽略"], id: \.self) { Text($0) }
                 }
+                Picker("默认体感", selection: Binding(get: { rule.tier ?? 2 }, set: { rule.tier = $0 })) {
+                    ForEach(1...3, id: \.self) { i in
+                        Text((rule.mode == "恢复" ? ["小回血","常规","满血"] : ["轻松","一般","很累"])[i-1]).tag(i)
+                    }
+                }
                 Stepper("自动记账门槛 \(rule.threshold) 分钟", value: $rule.threshold, in: 1...1440)
                 if rule.mode == "恢复" {
                     Stepper("恢复上限 \(rule.decay) 分钟", value: $rule.decay, in: 1...1440, step: 5)
@@ -144,21 +150,39 @@ struct RuleEditor: View {
 }
 
 enum SleepReader {
-    static func read(_ day: Date, cutoff: Int) async throws -> Entry? {
+    static func read(_ day: Date, cutoff: Int) async throws -> [Entry] {
         guard HKHealthStore.isHealthDataAvailable(),
-              let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else { return nil }
+              let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else { return [] }
         let store = HKHealthStore()
         try await store.requestAuthorization(toShare: [], read: [type])
         let calendar = Calendar.current
         guard let start = calendar.date(byAdding: .hour, value: -12, to: day),
-              let end = calendar.date(byAdding: .hour, value: 24 + cutoff / 60 + 1, to: day) else { return nil }
+              let end = calendar.date(byAdding: .hour, value: 24 + cutoff / 60 + 1, to: day) else { return [] }
         let predicate = HKQuery.predicateForSamples(withStart: start, end: min(end, Date()))
         let query = HKSampleQueryDescriptor(predicates: [.categorySample(type: type, predicate: predicate)],
                                             sortDescriptors: [SortDescriptor(\HKCategorySample.startDate)])
         let samples = try await query.result(for: store)
         let asleep = HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue)
         let spans = samples.filter { asleep.contains($0.value) }.map { DateInterval(start: $0.startDate, end: $0.endDate) }
-        return mainSleep(spans, day: day, cutoff: cutoff)
+        let beds = samples.filter { $0.value == HKCategoryValueSleepAnalysis.inBed.rawValue }
+            .map { DateInterval(start: $0.startDate, end: $0.endDate) }
+        return sleepCandidates(spans, day: day, cutoff: cutoff, beds: beds)
+    }
+}
+
+struct SleepCandidateRow: View {
+    @EnvironmentObject private var ledger: Ledger
+    let row: Entry
+    var body: some View {
+        let exists = ledger.book.hasSleep(row)
+        VStack(alignment: .leading) {
+            Label("Apple 健康 · \(row.activity == .sleep ? "主睡眠" : "午睡") \(row.minutes) 分钟", systemImage: "bed.double")
+            Text("\(row.start, style: .time) – \(row.end, style: .time) · 中断 \(row.interruptions ?? 0) 次")
+                .font(.caption).foregroundStyle(.secondary)
+            Button(exists ? "已有记录，已跳过" : "确认记入") {
+                if !ledger.book.hasSleep(row) { _ = ledger.save(row) }
+            }.disabled(exists).buttonStyle(.borderless)
+        }
     }
 }
 
@@ -167,37 +191,25 @@ struct SleepSuggestion: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("sleep.suggest") private var suggest = false
     @AppStorage("sleep.dismissed") private var hiddenDay = ""
-    @State private var candidate: Entry?
+    @State private var candidates: [Entry] = []
     @State private var lastAttempt = Date.distantPast
     let day: Date
 
     var body: some View {
         let key = Book.key(day)
-        if suggest && hiddenDay != key {
-            Group {
-                if let row = candidate, row.day == day {
-                    VStack(alignment: .leading) {
-                        Label("Apple 健康 · 实睡 \(row.minutes) 分钟", systemImage: "bed.double")
-                        Text("\(row.start, style: .time) – \(row.end, style: .time)")
-                        HStack {
-                            Button("确认记入") {
-                                if !ledger.entries.contains(where: { $0.day == day && $0.activity == .sleep }),
-                                   ledger.save(row) { hiddenDay = key }
-                            }
-                            Spacer()
-                            Button("今天忽略") { hiddenDay = key }
-                        }.buttonStyle(.borderless)
-                    }
-                } else {
-                    Text("尚未确认主睡眠，可在「我的」检查健康数据。").font(.caption).foregroundStyle(.secondary)
-                }
+        let rows = candidates.filter { $0.day == day && !ledger.book.hasSleep($0) }
+        VStack(alignment: .leading, spacing: 8) {
+            if suggest && hiddenDay != key && !rows.isEmpty {
+                ForEach(rows) { SleepCandidateRow(row: $0) }
+                Button("今天忽略") { hiddenDay = key }.buttonStyle(.borderless)
             }
-            .task(id: "\(key)-\(phase == .active)-\(ledger.book.cutoff)") {
-                guard phase == .active, Date().timeIntervalSince(lastAttempt) > 30 else { return }
-                lastAttempt = .now
-                let result = try? await SleepReader.read(day, cutoff: ledger.book.cutoff)
-                if !Task.isCancelled { candidate = result }
-            }
+        }
+        .frame(maxHeight: rows.isEmpty ? 0 : nil)
+        .task(id: "\(key)-\(phase == .active)-\(ledger.book.cutoff)-\(suggest)") {
+            guard suggest, hiddenDay != key, phase == .active, Date().timeIntervalSince(lastAttempt) > 30 else { return }
+            lastAttempt = .now
+            let result = try? await SleepReader.read(day, cutoff: ledger.book.cutoff)
+            if !Task.isCancelled { candidates = result ?? [] }
         }
     }
 }

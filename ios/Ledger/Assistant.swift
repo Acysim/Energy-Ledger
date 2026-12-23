@@ -129,6 +129,8 @@ struct AI {
 struct AISettings: View {
     @EnvironmentObject private var jobs: AIJobs
     @Environment(\.dismiss) var dismiss
+    @State private var selected = UserDefaults.standard.string(forKey: "ai.selected")
+        ?? Provider.list.first(where: { $0.base == AI.current.base })?.name ?? "自定义"
     @State private var base = AI.current.base
     @State private var model = AI.current.model
     @State private var secret = AI.current.secret
@@ -139,9 +141,18 @@ struct AISettings: View {
     var body: some View {
         Form {
             Section("OpenAI 兼容服务") {
-                Menu("选择服务预设") {
+                Menu("当前服务 · " + selected) {
                     ForEach(Provider.list, id: \.name) { p in
-                        Button(p.name) { base = p.base; model = p.model }
+                        Button(p.name) {
+                            selected = p.name
+                            let key = "ai.profile." + p.name
+                            base = UserDefaults.standard.string(forKey: key + ".url") ?? p.base
+                            model = UserDefaults.standard.string(forKey: key + ".model") ?? p.model
+                            fast = !UserDefaults.standard.bool(forKey: key + ".thinking")
+                            secret = Credentials.read(base)
+                            status = ""
+                            models = []
+                        }
                     }
                 }
                 TextField("HTTPS 根地址", text: $base).keyboardType(.URL)
@@ -172,6 +183,11 @@ struct AISettings: View {
                 do {
                     _ = try AI(base: base, model: model, secret: secret, fast: fast).endpoint("models")
                     try Credentials.save(secret.trimmingCharacters(in: .whitespacesAndNewlines), base: base)
+                    let key = "ai.profile." + selected
+                    UserDefaults.standard.set(selected, forKey: "ai.selected")
+                    UserDefaults.standard.set(base, forKey: key + ".url")
+                    UserDefaults.standard.set(model, forKey: key + ".model")
+                    UserDefaults.standard.set(!fast, forKey: key + ".thinking")
                     UserDefaults.standard.set(base, forKey: "ai.url")
                     UserDefaults.standard.set(model, forKey: "ai.model")
                     UserDefaults.standard.set(!fast, forKey: "ai.thinking")

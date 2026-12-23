@@ -122,6 +122,7 @@ struct Home: View {
     let today: Date
     @Binding var draft: Entry?
     @Binding var deleting: Entry?
+    @AppStorage("sleep.suggest") private var suggestSleep = false
     @State private var showDate = false
     @State private var showCutoff = false
     @State private var showCatalog = false
@@ -136,7 +137,7 @@ struct Home: View {
             dateBar.homeRow()
             if ledger.locked { Text("账本暂时无法读取，请解锁设备后重新打开。").foregroundStyle(.red).homeRow() }
             if ledger.book.persona.enabled { CompanionBubble(report: report, day: day).homeRow() }
-            if day == today && report.sleep == nil && !ledger.locked {
+            if day == today && suggestSleep && !ledger.locked {
                 SleepSuggestion(day: day).homeRow()
             }
             Summary(report: report).panel().homeRow()

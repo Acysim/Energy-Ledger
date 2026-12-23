@@ -29,6 +29,33 @@ final class Ledger: ObservableObject {
     @Published var error: String?
     @Published private(set) var locked = false
     private let file = URL.applicationSupportDirectory.appending(path: "ledger.json")
+    static let upgrade = URL.applicationSupportDirectory.appending(path: "before-upgrade.json")
+    static let restore = URL.applicationSupportDirectory.appending(path: "before-restore.json")
+    @Published private(set) var snapshots: [URL] = []
+
+    private func listSnapshots() {
+        snapshots = [Self.upgrade, Self.restore].filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    private func snapshot(_ destination: URL) throws {
+        let bytes = try Data(contentsOf: file)
+        _ = try Book.decode(bytes)
+        try bytes.write(to: destination, options: [.atomic, .completeFileProtection])
+        listSnapshots()
+    }
+
+    func importBook(_ incoming: Book) -> Bool {
+        guard !locked else { return false }
+        do {
+            if FileManager.default.fileExists(atPath: file.path) { try snapshot(Self.restore) }
+        } catch {
+            self.error = "无法备份当前账本，已取消恢复。"
+            return false
+        }
+        var next = incoming
+        next.shortVisits = nil
+        return replace(next)
+    }
 
     init() {
         do {
@@ -36,6 +63,14 @@ final class Ledger: ObservableObject {
                                                     withIntermediateDirectories: true)
             do { book = try Backup.load(file) }
             catch CocoaError.fileReadNoSuchFile {}
+            listSnapshots()
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+            if UserDefaults.standard.string(forKey: "lastLedgerBuild") != build {
+                do {
+                    if FileManager.default.fileExists(atPath: file.path) { try snapshot(Self.upgrade) }
+                    UserDefaults.standard.set(build, forKey: "lastLedgerBuild")
+                } catch { self.error = "版本切换备份失败，请手动导出备份。" }
+            }
         } catch {
             locked = true
             self.error = "无法读取账本，已暂停写入。\(error.localizedDescription)"
@@ -88,6 +123,7 @@ struct Dashboard: View {
     @State private var today = Entry.logicalDay(.now)
     @State private var draft: Entry?
     @State private var deleting: Entry?
+    @State private var ruleChange: Entry?
     @State private var backup: Backup?
     @State private var exporting = false
     @State private var importing = false
@@ -129,6 +165,13 @@ struct Dashboard: View {
                             catch { ledger.error = error.localizedDescription }
                         }
                         Button("从文件恢复") { importing = true }
+                        ForEach(ledger.snapshots, id: \.self) { url in
+                            Button(url == Ledger.upgrade ? "恢复版本切换前的账本" : "恢复上次导入前的账本") {
+                                do { pending = try Backup.load(url) }
+                                catch { ledger.error = error.localizedDescription }
+                            }
+                        }
+                        Text("新版本首次打开、替换账本前各保留一份本机快照。卸载会删除快照，请另行导出。").font(.caption)
                     }.disabled(ledger.locked)
                     Section("版本与更新") {
                         LabeledContent("精力账本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "iOS")
@@ -150,13 +193,50 @@ struct Dashboard: View {
         .onChange(of: phase) { _, value in if value == .active { jobs.reload(); refresh() } else { jobs.flush() } }
         .sheet(item: $draft) { item in
             Editor(item: item) { saved in
-                if ledger.save(saved) { day = min(saved.day, today); draft = nil }
+                var value = saved
+                if item.screen != nil {
+                    value.sourceRule = nil
+                    value.screenActiveSeconds = nil
+                    if saved.minutes != item.minutes || saved.start != item.start {
+                        value.sessionEnd = nil
+                    }
+                    if let i = ledger.book.ruleIndex(for: item),
+                       saved.restore != item.restore || saved.minutes != item.minutes || saved.start != item.start {
+                        value.rate = ledger.book.rules[i].hourly
+                    }
+                }
+                if ledger.save(value) {
+                    day = min(value.day, today)
+                    draft = nil
+                    if ledger.book.ruleIndex(for: value) != nil && (item.restore != value.restore || item.tier != value.tier) {
+                        ruleChange = value
+                    }
+                }
             }
+        }
+        .confirmationDialog("也更新此 App 的默认方向与体感？", isPresented: showing($ruleChange),
+                            titleVisibility: .visible, presenting: ruleChange) { item in
+            Button("同步到后续使用记录") {
+                ledger.update { book in
+                    guard let i = book.ruleIndex(for: item) else { return }
+                    book.rules[i].mode = item.restore ? "恢复" : "消耗"
+                    book.rules[i].tier = item.tier
+                }
+            }
+            Button("仅此一次", role: .cancel) {}
         }
         .confirmationDialog("删除这条记录？", isPresented: showing($deleting), titleVisibility: .visible,
                             presenting: deleting) { item in
             Button("删除\(item.title)", role: .destructive) {
                 ledger.update { book in book.entries.removeAll { $0.id == item.id } }
+            }
+            if ledger.book.ruleIndex(for: item) != nil {
+                Button("删除并忽略该 App 后续记录", role: .destructive) {
+                    ledger.update { book in
+                        if let i = book.ruleIndex(for: item) { book.rules[i].mode = "忽略" }
+                        book.entries.removeAll { $0.id == item.id }
+                    }
+                }
             }
         }
         .fileExporter(isPresented: $exporting, document: backup, contentType: .json, defaultFilename: "精力账本") {
@@ -172,7 +252,7 @@ struct Dashboard: View {
         }
         .confirmationDialog("用备份中的 \(pending?.entries.count ?? 0) 条记录替换整个账本？",
                             isPresented: showing($pending), titleVisibility: .visible, presenting: pending) { rows in
-            Button("替换账本", role: .destructive) { if ledger.replace(rows) { jobs.reset(); UserDefaults.standard.set(false, forKey: "warm.auto") } }
+            Button("替换账本", role: .destructive) { if ledger.importBook(rows) { jobs.reset(); UserDefaults.standard.set(false, forKey: "warm.auto") } }
         }
         .alert("账本提示", isPresented: showing($ledger.error), presenting: ledger.error) { _ in
             Button("好") {}
@@ -196,14 +276,15 @@ struct Editor: View {
         NavigationStack {
             Form {
                 Section {
-                    DatePicker(sleep ? "醒来" : "开始", selection: Binding(get: {
-                        sleep ? item.end : item.start
-                    }, set: { date in
-                        item.wake = nil
-                        item.start = sleep ? date.addingTimeInterval(-Double(item.minutes) * 60) : date
-                    }), in: ...Date.now)
+                    if sleep {
+                        SleepTimes(item: $item)
+                    } else {
+                        DatePicker("开始", selection: Binding(get: { item.start }, set: {
+                            item.start = $0; item.sessionEnd = nil; item.wake = nil
+                        }), in: ...Date.now)
+                    }
                     HStack {
-                        Text("分钟")
+                        Text(sleep ? "实睡分钟" : "分钟")
                         TextField("1–1440", value: Binding(get: { item.minutes }, set: {
                             changeDuration(min(1440, max(1, $0)))
                         }), format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing)
@@ -237,7 +318,7 @@ struct Editor: View {
             .navigationTitle(item.title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("保存") { save(item) } }
+                ToolbarItem(placement: .confirmationAction) { Button("保存") { save(item) }.disabled(!item.valid || (sleep && item.elapsedMinutes > 1440)) }
             }
             .alert("保存失败", isPresented: showing($ledger.error), presenting: ledger.error) { _ in
                 Button("好") {}
@@ -246,9 +327,41 @@ struct Editor: View {
     }
 
     func changeDuration(_ value: Int) {
-        let wake = item.end
-        item.wake = nil
+        if item.activity == .sleep {
+            item.wake = item.end
+        } else {
+            item.sessionEnd = nil
+            item.wake = nil
+        }
         item.minutes = value
-        if item.activity == .sleep { item.start = wake.addingTimeInterval(-Double(value) * 60) }
+    }
+}
+
+struct SleepTimes: View {
+    @Binding var item: Entry
+    var body: some View {
+        Toggle("记录上床时间", isOn: Binding(get: { item.bedtime != nil }, set: { item.bedtime = $0 ? item.start : nil }))
+        if item.bedtime != nil {
+            DatePicker("上床", selection: Binding(get: { item.bedtime ?? item.start }, set: { item.bedtime = $0 }), in: ...item.start)
+        }
+        DatePicker("入睡", selection: Binding(get: { item.start }, set: { start in
+            let end = item.end
+            item.wake = end
+            item.start = start
+            if let bed = item.bedtime, bed > start { item.bedtime = start }
+            item.minutes = min(max(item.elapsedMinutes, 1), 1440)
+        }), in: ...Date.now)
+        DatePicker("醒来", selection: Binding(get: { item.end }, set: { end in
+            item.wake = end
+            item.minutes = min(max(item.elapsedMinutes, 1), 1440)
+        }), in: ...Date.now)
+        Stepper("中途清醒 \(item.interruptions ?? 0) 次", value: Binding(get: { item.interruptions ?? 0 },
+                set: { item.interruptions = $0 }), in: 0...100)
+        if !(1...1440).contains(item.elapsedMinutes) || item.minutes > item.elapsedMinutes {
+            Text("入睡到醒来需在 1–1440 分钟内，实睡不能超过这段时间。").foregroundStyle(.orange)
+        } else {
+            Text("时段共 \(item.elapsedMinutes) 分钟，扣除清醒 \(item.elapsedMinutes - item.minutes) 分钟。调整起止后请重新核对实睡。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }

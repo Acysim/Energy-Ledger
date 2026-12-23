@@ -55,6 +55,15 @@ struct Entry: Codable, Identifiable {
     var scale: Double?
     var screen: String?
     var wake: Date?
+    var unmatched: String?
+    var bedtime: Date?
+    var interruptions: Int?
+    var screenRuleID: UUID?
+    var sourceRule: ScreenRule?
+    var sessionEnd: Date?
+    var screenActiveSeconds: Double?
+    var elapsedMinutes: Int { Int(end.timeIntervalSince(start) / 60) }
+    var track: String { (restore ? "restore:" : "drain:") + key }
     var title: String { screen ?? template?.name ?? activity.preset.name }
     var key: String { template?.id ?? activity.id }
     var dual: Bool { screen != nil || (template?.dual ?? activity.dual) }
@@ -67,7 +76,7 @@ struct Entry: Codable, Identifiable {
         rate = activity.restores ? 17 : 18
     }
 
-    var end: Date { wake ?? start.addingTimeInterval(Double(minutes) * 60) }
+    var end: Date { sessionEnd ?? wake ?? start.addingTimeInterval(Double(minutes) * 60) }
     var day: Date { Self.logicalDay(activity == .sleep ? end : start, cutoff: cutoff ?? 240) }
     static func logicalDay(_ date: Date, cutoff: Int = 240, calendar: Calendar = .current) -> Date {
         let midnight = calendar.startOfDay(for: date)
@@ -82,7 +91,10 @@ struct Entry: Codable, Identifiable {
             && (0...200).contains(rate) && (template?.valid ?? true)
             && (template == nil || template?.kind == activity)
             && start.timeIntervalSince1970.isFinite && abs(start.timeIntervalSince1970) < 1e11
-            && (wake == nil || (activity == .sleep && end >= start && end.timeIntervalSince(start) <= 172800))
+            && (wake == nil || ((activity == .sleep || activity == .nap) && end.timeIntervalSince(start) >= Double(minutes * 60) - 0.001 && end.timeIntervalSince(start) <= 172800))
+            && (sessionEnd == nil || (screen != nil && end >= start && end.timeIntervalSince(start) <= 172800))
+            && (screenActiveSeconds == nil || (0...86400).contains(screenActiveSeconds ?? 0))
+            && (bedtime == nil || (bedtime ?? start) <= start) && (interruptions ?? 0) >= 0
     }
 
     func multiplier(before: Double) -> Double {
@@ -137,7 +149,7 @@ struct Report {
         learning(for: item, history: history, since: since).rate
     }
 
-    static func learning(for item: Entry, history: [Entry], since: Date) -> (rate: Double, count: Int, error: Double) {
+    static func learning(for item: Entry, history: [Entry], since: Date, observe: ((Date, Double, Double) -> Void)? = nil) -> (rate: Double, count: Int, error: Double) {
         var rate = item.restore ? 17.0 : 18.0
         var error = 0.0
         guard item.activity != .sleep else { return (rate, 0, 0) }
@@ -150,8 +162,10 @@ struct Report {
             let target = anchors[line.entry.tier - 1] / line.entry.multiplier(before: line.before)
             let alpha = index < 3 ? 0.30 : 0.18
             error += alpha * (abs(target - rate) - error)
+            let before = rate
             rate += alpha * (target - rate)
             rate = min(item.restore ? 35 : 38, max(item.restore ? 5 : 6, rate))
+            observe?(line.entry.created, before, rate)
         }
         return (rate, samples.count, error)
     }

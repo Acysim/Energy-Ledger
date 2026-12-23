@@ -50,18 +50,20 @@ struct CutoffView: View {
 struct CatalogView: View {
     @EnvironmentObject var ledger: Ledger
     @State private var draft: Template?
+    @State private var query = ""
     var body: some View {
         List {
-            ForEach(ledger.book.catalog) { t in
+            ForEach(ledger.book.catalog.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || ($0.category ?? "").localizedCaseInsensitiveContains(query) }) { t in
                 Button { draft = t } label: {
                     HStack {
                         Label(t.name, systemImage: t.isPinned && !t.archived ? "pin.fill" : t.kind.preset.icon)
                         Spacer()
                         Text(t.archived ? "已归档" : "\(t.minutes) 分钟").foregroundStyle(.secondary)
                     }
-                }
-            }.onMove { from, to in ledger.update { $0.catalog.move(fromOffsets: from, toOffset: to) } }
+                }.moveDisabled(!query.isEmpty)
+            }.onMove { from, to in guard query.isEmpty else { return }; ledger.update { $0.catalog.move(fromOffsets: from, toOffset: to) } }
         }
+        .searchable(text: $query, prompt: "活动名称或分类")
         .navigationTitle("活动管理")
         .toolbar {
             EditButton()
@@ -75,11 +77,12 @@ struct ActivityEditor: View {
     @EnvironmentObject var ledger: Ledger
     @Environment(\.dismiss) var dismiss
     @State var t: Template
-    @State private var reset = false
+    @State private var resets = Set<Bool>()
     var body: some View {
         NavigationStack {
             Form {
                 TextField("活动名称", text: $t.name)
+                TextField("自定义分类", text: Binding(get: { t.category ?? "" }, set: { t.category = $0 }))
                 Stepper("默认 \(t.minutes) 分钟", value: $t.minutes, in: 1...1440)
                 Slider(value: Binding(get: { Double(t.minutes) }, set: { t.minutes = Int($0) }), in: 1...1440, step: 1)
                 if t.kind != .sleep {
@@ -94,9 +97,12 @@ struct ActivityEditor: View {
                     }
                     Section("当前学习费率") {
                         ForEach(t.dual ? [false,true] : [t.restore], id: \.self) { restore in
-                            LabeledContent(restore ? "恢复" : "消耗", value: rate(restore))
+                            ModelHistory(template: t, restore: restore)
+                            Toggle(restore ? "保存时重置恢复费率" : "保存时重置消耗费率",
+                                   isOn: Binding(get: { resets.contains(restore) }, set: { value in
+                                if value { resets.insert(restore) } else { resets.remove(restore) }
+                            }))
                         }
-                        Toggle("保存时重置学习记录", isOn: $reset)
                     }
                 }
                 Toggle("首页速记", isOn: Binding(get: { t.isPinned }, set: { t.pinned = $0 }))
@@ -108,18 +114,48 @@ struct ActivityEditor: View {
                     if ledger.update({ book in
                         if let i = book.catalog.firstIndex(where: { $0.id == t.id }) { book.catalog[i] = t }
                         else { book.catalog.append(t) }
-                        if reset { book.resets[t.id] = Date() }
+                        for direction in resets {
+                            var target = t.draft(ending: .now, cutoff: book.cutoff)
+                            target.restore = direction
+                            if book.trackResets == nil { book.trackResets = [:] }
+                            book.trackResets?[target.track] = Date()
+                        }
                     }) { dismiss() }
                 }.disabled(!t.valid || ledger.book.catalog.contains { $0.id != t.id && $0.name == t.name })
             }
         }
     }
-    func rate(_ restore: Bool) -> String {
-        var row = t.draft(ending: .now, cutoff: ledger.book.cutoff)
+}
+
+struct ModelHistory: View {
+    @EnvironmentObject var ledger: Ledger
+    let template: Template
+    let restore: Bool
+
+    private var model: (String, [String]) {
+        var row = template.draft(ending: .now, cutoff: ledger.book.cutoff)
         row.restore = restore
-        let stats = Report.learning(for: row, history: ledger.entries, since: ledger.book.resets[row.key] ?? .distantPast)
+        var history: [String] = []
+        let since = ledger.book.resetDate(row)
+        let stats = Report.learning(for: row, history: ledger.entries, since: since) { date, from, to in
+            history.append("\(Book.key(date))  \(amount(from)) → \(amount(to))")
+        }
         let confidence = stats.count < 3 ? "低" : (stats.count >= 10 && stats.error <= (restore ? 17 : 18) * 0.25 ? "高" : "中")
-        return String(format: "%.2f · %d 笔 · 误差 %.2f · 置信度 %@", stats.rate, stats.count, stats.error, confidence)
+        if since != .distantPast { history.insert("\(Book.key(since)) 重置费率", at: 0) }
+        return (String(format: "%.2f · %d 笔 · 误差 %.2f · 置信度 %@", stats.rate, stats.count, stats.error, confidence), history)
+    }
+
+    var body: some View {
+        let data = model
+        DisclosureGroup {
+            if data.1.isEmpty { Text("暂无校准记录") }
+            ForEach(data.1.indices.reversed(), id: \.self) { i in Text(data.1[i]).font(.caption.monospacedDigit()) }
+        } label: {
+            VStack(alignment: .leading) {
+                Text(restore ? "恢复 · 学习明细" : "消耗 · 学习明细")
+                Text(data.0).font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -153,6 +189,10 @@ struct Rhythm: View {
             }.font(.caption)
             if let sleep = report.sleep {
                 DisclosureGroup("主睡眠 · \(sleep.minutes) 分钟") {
+                    if let bed = sleep.bedtime {
+                        LabeledContent("上床", value: bed.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    if let count = sleep.interruptions { LabeledContent("睡眠中断", value: "\(count) 次") }
                     LabeledContent("入睡", value: sleep.start.formatted(date: .abbreviated, time: .shortened))
                     LabeledContent("醒来", value: sleep.end.formatted(date: .abbreviated, time: .shortened))
                     let gap = max(0, Int(sleep.end.timeIntervalSince(sleep.start) / 60) - sleep.minutes)
