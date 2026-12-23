@@ -16,7 +16,7 @@ jobs:
       run:
         working-directory: ios
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Check energy engine
         run: |
           swiftc Ledger/Engine.swift Tests/main.swift -o "$RUNNER_TEMP/engine-tests"
@@ -25,3 +25,39 @@ jobs:
         run: |
           xcodebuild -project EnergyLedger.xcodeproj -target EnergyLedger \
             -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+
+  unsigned-ipa:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build unsigned iPhone Release
+        working-directory: ios
+        run: |
+          xcodebuild -project EnergyLedger.xcodeproj -target EnergyLedger \
+            -configuration Release -sdk iphoneos ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/device" build
+      - name: Verify device binary and package IPA
+        run: |
+          mkdir Payload
+          app=Payload/EnergyLedger.app
+          ditto "$RUNNER_TEMP/device/EnergyLedger.app" "$app"
+          exe="$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
+          test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
+          lipo -verify_arch arm64 "$exe"
+          test ! -e "$app/_CodeSignature"
+          test ! -e "$app/embedded.mobileprovision"
+          if codesign -d "$exe" 2>/dev/null; then
+            echo "::error::Unexpected code signature"
+            exit 1
+          fi
+          zip -qry EnergyLedger-unsigned.ipa Payload
+          unzip -tq EnergyLedger-unsigned.ipa
+          shasum -a 256 EnergyLedger-unsigned.ipa >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: EnergyLedger-unsigned
+          path: EnergyLedger-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
