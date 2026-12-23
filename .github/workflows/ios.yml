@@ -1,0 +1,27 @@
+name: iOS
+on:
+  push:
+    branches: [ios]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check energy engine
+        run: |
+          swiftc Ledger/Engine.swift Tests/main.swift -o "$RUNNER_TEMP/engine-tests"
+          "$RUNNER_TEMP/engine-tests"
+      - name: Build iPhone simulator app
+        run: |
+          xcodebuild -project EnergyLedger.xcodeproj -target EnergyLedger \
+            -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
