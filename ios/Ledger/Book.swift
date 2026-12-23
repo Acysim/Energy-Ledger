@@ -433,7 +433,7 @@ extension Entry {
         row.activity = t.kind
         row.template = t
         row.cutoff = cutoff
-        row.restore = t.dual ? restore : t.restore
+        row.restore = t.dual && unmatched == nil && key == t.id ? restore : t.restore
         row.rate = row.restore ? 17 : 18
         if t.kind != .sleep { row.wake = nil; row.bedtime = nil; row.interruptions = nil }
         return row
