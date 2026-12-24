@@ -631,12 +631,14 @@ struct CompanionBubble: View {
 
     private func generate(_ key: String, _ person: Persona, _ band: EnergyBand) {
         let ai = AI.current
-        let topActivities = Dictionary(grouping: report.lines.filter { $0.entry.activity != .sleep }, by: { $0.entry.title })
-            .mapValues { $0.reduce(0) { $0 + $1.entry.minutes } }
-            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-            .prefix(3)
-            .map { "\($0.key)\($0.value)分钟" }
-            .joined(separator: "、")
+        var totals: [String: Int] = [:]
+        for line in report.lines where line.entry.activity != .sleep {
+            totals[line.entry.title, default: 0] += line.entry.minutes
+        }
+        let sortedTotals = totals.sorted { lhs, rhs in
+            lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value
+        }
+        let topActivities = sortedTotals.prefix(3).map { "\($0.key)\($0.value)分钟" }.joined(separator: "、")
         let activityContext = topActivities.isEmpty ? "" : "今日主要活动：\(topActivities)。"
         jobs.generate(key, title: "提醒酱", model: ai.model) {
             let result = try await ai.chat("依据角色卡和精力区间写一句自然的中文提醒，不虚构具体活动和数值，不要使用电量或充电比喻。",
