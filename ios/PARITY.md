@@ -1,4 +1,4 @@
-# Android 与 iOS 对照 · 0.6.0
+# Android 与 iOS 对照 · 2.9.0
 
 基于本仓库 Android `app/src/main/java/com/energy/ledger` 与 iOS `ios/Ledger` 的源码和 `docs/images` 四张界面图。下表描述当前代码覆盖范围。系统授权、重签安装、真实 AI 服务和跨平台迁移仍需真机验证。
 
