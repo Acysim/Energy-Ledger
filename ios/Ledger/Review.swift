@@ -25,6 +25,7 @@ struct Row: View {
 }
 
 struct Review: View {
+    @EnvironmentObject private var ledger: Ledger
     @State private var period = Period.day
     let entries: [Entry]
     let day: Date
@@ -42,7 +43,7 @@ struct Review: View {
             Picker("报告周期", selection: $period) {
                 ForEach(Period.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented)
-            DeepReport(metrics: Insight(period, through: day, grouped: grouped))
+            DeepReport(metrics: Insight(period, through: day, grouped: grouped, onboarding: ledger.book.effectiveOnboarding))
             if period == .day {
             Section("消耗构成") {
                 LabeledContent("脑力", value: String(format: "%.1f", mental))
@@ -85,7 +86,10 @@ struct DrainBreakdown: View {
             $0.entry.screen == nil ? $0.entry.title : "屏幕使用"
         }).mapValues { $0.reduce(0.0) { $0 - $1.delta } }
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(totals.keys.sorted { totals[$0, default: 0] > totals[$1, default: 0] }, id: \.self) { name in
+            ForEach(totals.keys.sorted {
+                let a = totals[$0, default: 0], b = totals[$1, default: 0]
+                return a == b ? $0 < $1 : a > b
+            }, id: \.self) { name in
                 let value = totals[name, default: 0]
                 let fraction = value / max(0.000001, report.drain)
                 VStack(spacing: 5) {
@@ -122,11 +126,30 @@ struct DeepReport: View {
         let result = jobs.state.results[key]
         let comments = result?.text.components(separatedBy: "\n") ?? []
         Section {
-            Text("\(metrics.stage) · 累计 \(metrics.active) 个有效日").font(.caption).foregroundStyle(.secondary)
+            Text("\(metrics.stage) · 累计 \(metrics.active) 个有效日（阶段样本 \(metrics.samples) 天）").font(.caption).foregroundStyle(.secondary)
             if metrics.days.isEmpty {
                 Text("这段时间还没有流水。").foregroundStyle(.secondary)
             } else {
                 if !isDaily { trend }
+                if isDaily {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("今日评价 · " + metrics.headline).font(.headline)
+                        Text(metrics.overview).font(.subheadline).foregroundStyle(.secondary).lineSpacing(3)
+                        let roleNote = metrics.offlineRoleComment(for: person)
+                        if !roleNote.isEmpty {
+                            HStack(alignment: .top, spacing: 8) {
+                                CompanionAvatarThumb(avatar: person.avatar, size: 30)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(person.name).font(.caption.bold()).foregroundStyle(Palette.blue)
+                                    Text(roleNote).font(.caption)
+                                }
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }.padding(.vertical, 4)
+                }
                 Text("已记录 \(metrics.days.count) 天、\(metrics.count) 笔，消耗 \(amount(metrics.drain)) 点，恢复 \(amount(metrics.recovery)) 点，净结余 \(amount(metrics.recovery - metrics.drain)) 点。")
                 if metrics.unlocked {
                     generation(key, result)
@@ -143,6 +166,13 @@ struct DeepReport: View {
                                     }
                                 }
                             }
+                            if isDaily && i == 2 {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ForEach(Array(metrics.actionItems.enumerated()), id: \.offset) { idx, item in
+                                        Text("\(idx + 1). \(item)").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
                             if i < comments.count {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(role.isEmpty ? "AI 点评" : "\(person.name)点评").font(.caption.bold()).foregroundStyle(Palette.blue)
@@ -152,9 +182,18 @@ struct DeepReport: View {
                             }
                         }.padding(.vertical, 5)
                     }
+                    if isDaily {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("明日观察重点").font(.caption.bold()).foregroundStyle(Palette.green)
+                            Text(metrics.watchpoint).font(.subheadline)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.green.opacity(0.11), in: RoundedRectangle(cornerRadius: 12))
+                    }
                     Text("仅基于个人记录估算趋势，不用于健康诊断。").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("累计 \(metrics.period.required) 个有效记录日后解锁完整\(metrics.period.title)，还需 \(metrics.period.required - metrics.active) 天。")
+                    Text("需满足启用满 \(metrics.period.required) 天且累计 \(metrics.period.required) 个有效日解锁完整\(metrics.period.title)，还差 \(max(0, metrics.period.required - metrics.samples)) 天。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -193,19 +232,20 @@ struct DeepReport: View {
                 Button(result == nil ? "生成 AI 四段点评" : "重新生成点评") {
                     let ai = AI.current
                     let input = role + metrics.summary + "按以下四项依次点评：" + metrics.headings.joined(separator: "、")
+                    let mature = metrics.isMature
                     jobs.generate(key, title: metrics.period.title, model: ai.model) {
-                        let raw = try await ai.chat("输出只包含四个非空中文字符串的 JSON 数组，每项一句具体建议。只依据汇总，不猜测健康状况、睡眠因果或未提供的数据，不编造数值。", input: input)
-                        guard let a = raw.firstIndex(of: "["), let b = raw.lastIndex(of: "]"), a < b,
-                              let parts = try? JSONDecoder().decode([String].self, from: Data(raw[a...b].utf8)),
+                        let raw = try await ai.chat("输出只包含四个非空中文字符串的 JSON 数组，每项一句具体建议。只依据汇总，不猜测健康状况、睡眠因果或未提供的数据，不编造数值，不要使用电量或充电比喻。", input: input)
+                        guard let payload = AIText.extractJSON(raw, opening: "[", closing: "]"),
+                              let parts = try? JSONDecoder().decode([String].self, from: payload),
                               parts.count == 4 else { throw ServiceError("点评格式有误，保留原分析。") }
-                        let clean = parts.map { $0.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ") }
+                        let clean = parts.map { AIText.cleanReportText($0, mature: mature) }
                         guard clean.allSatisfy({ (1...800).contains($0.count) }) else { throw ServiceError("点评为空或过长。") }
                         return clean.joined(separator: "\n")
                     }
                 }.buttonStyle(.borderless)
             }
             if let error = jobs.state.interrupted[key], !jobs.running.contains(key) {
-                Text(error).foregroundStyle(.orange).font(.caption)
+                AiErrorBanner(message: error)
             }
             Text(role.isEmpty ? "只发送周期汇总和主要消耗分类。" : "发送当日汇总、主要消耗分类、人设及记忆。")
                 .font(.caption).foregroundStyle(.secondary)
