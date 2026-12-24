@@ -1,5 +1,6 @@
 package com.energy.ledger.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -123,66 +124,74 @@ fun Review(vm: LedgerViewModel, profile: Profile, showMascot: Boolean) {
     val sections = listOf("今日分析", "本周趋势", "月度画像")
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Choices(sections, tab) { tab = it }
-    val unlocked = when(tab) { 1 -> stage != "cold_start"; 2 -> stage == "mature"; else -> true }
-    val type = listOf("daily", "weekly", "monthly")[tab]
-    val snapshot = remember(type, today, days, logs, profile, unlocked) {
-        if (unlocked) metrics(type, today, profile, days, logs) else null
-    }
-    val task = vm.tasks.report(type)
-    // A different report type has its own producer and can finish while this one is displayed.
-    val state by key(type) { task.state.collectAsStateWithLifecycle() }
-    val running = state as? TaskState.Running
-    val completed = (state as? TaskState.Success)?.value
-    Panel {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (showMascot) Mascot(Modifier.size(36.dp))
-            Column {
-                Text(sections[tab], fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                val phase = when(stage) { "cold_start" -> "样本收集期"; "calibrating" -> "模型校准期"; else -> "模型成熟期" }
-                Text("$phase · 有效记录 ${dates.size} 天", color = Sub, fontSize = 12.sp)
-            }
+    AnimatedContent(
+        targetState = tab,
+        transitionSpec = {
+            liquidLateralTransition(forward = targetState > initialState)
+        },
+        label = "reviewTab"
+    ) { activeTab ->
+        val unlocked = when (activeTab) { 1 -> stage != "cold_start"; 2 -> stage == "mature"; else -> true }
+        val type = listOf("daily", "weekly", "monthly")[activeTab]
+        val snapshot = remember(type, today, days, logs, profile, unlocked) {
+            if (unlocked) metrics(type, today, profile, days, logs) else null
         }
-        if (state is TaskState.Error) AiErrorCard((state as TaskState.Error).details)
-        if (snapshot == null) {
-            val limit = if (tab == 1) 8 else 30
-            val benefit = if (tab == 1) "近 7 天收支趋势" else "月度画像、睡眠关联和明日负荷建议"
-            Text("启用账本并累计记录满 $limit 天后，可查看$benefit。", fontSize = 14.sp, color = Sub)
-        } else {
-            if (tab == 1) WeekBars(today, days, dates)
-            if (snapshot.samples == 0) {
-                Text("还没有可分析的流水，记一笔再来看看。", color = Sub, fontSize = 14.sp)
+        val task = vm.tasks.report(type)
+        // A different report type has its own producer and can finish while this one is displayed.
+        val state by key(type) { task.state.collectAsStateWithLifecycle() }
+        val running = state as? TaskState.Running
+        val completed = (state as? TaskState.Success)?.value
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (showMascot) Mascot(Modifier.size(36.dp))
+                Column {
+                    Text(sections[activeTab], fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    val phase = when(stage) { "cold_start" -> "样本收集期"; "calibrating" -> "模型校准期"; else -> "模型成熟期" }
+                    Text("$phase · 有效记录 ${dates.size} 天", color = Sub, fontSize = 12.sp)
+                }
+            }
+            if (state is TaskState.Error) AiErrorCard((state as TaskState.Error).details)
+            if (snapshot == null) {
+                val limit = if (activeTab == 1) 8 else 30
+                val benefit = if (activeTab == 1) "近 7 天收支趋势" else "月度画像、睡眠关联和明日负荷建议"
+                Text("启用账本并累计记录满 $limit 天后，可查看$benefit。", fontSize = 14.sp, color = Sub)
             } else {
-                val report = remember(snapshot, reports, person) { snapshot.cachedReport(reports, person) }
-                val narrative = remember(report) { report?.legacyBody() }
-                val daily = remember(report) { report?.dailyBody() }
-                val disclosure = if (type == "daily") "生成时会将当日汇总、人设原文和记忆发送给配置的模型。"
-                    else "生成时会将周期汇总发送给配置的模型。"
-                if (report != null && (narrative != null || daily != null)) {
-                    val source = if (report.generationStatus == "ok") report.modelName else "本地规则"
-                    Text("$source · 已保存", fontSize = 12.sp, color = Blue)
-                    if (report.generationStatus == "fallback_rule") {
-                        val details = completed?.takeIf { it.report.id == report.id }?.details ?: report.fallbackReason
-                        if (details != null) {
-                            if (details == "未配置 API Key") Text(details, color = Sub, fontSize = 13.sp)
-                            else AiErrorCard(details)
-                        }
-                    }
-                    val upgrade = type == "daily" && narrative != null
-                    if (upgrade || report.generationStatus == "fallback_rule" && prefs.hasKey) {
-                        if (prefs.hasKey) Text(disclosure, color = Sub, fontSize = 13.sp)
-                        OutlinedButton(onClick = { vm.tasks.generate(snapshot, retryLocal = true) },
-                            enabled = running == null) {
-                            Text(running?.progressText ?: if (upgrade) "生成四段深度分析" else "使用当前模型重新生成")
-                        }
-                    }
-                    if (daily != null) DailyReportCard(daily, person.name)
-                    else narrative?.let { NarrativeCard(it) }
+                if (activeTab == 1) WeekBars(today, days, dates)
+                if (snapshot.samples == 0) {
+                    Text("还没有可分析的流水，记一笔再来看看。", color = Sub, fontSize = 14.sp)
                 } else {
-                    Text(if (prefs.hasKey) disclosure
-                        else "在本机根据流水生成，离线也可使用。", color = Sub, fontSize = 13.sp)
-                    Button(onClick = { vm.tasks.generate(snapshot) }, enabled = running == null,
-                        modifier = Modifier.fillMaxWidth()) {
-                        Text(running?.progressText ?: "生成" + sections[tab])
+                    val report = remember(snapshot, reports, person) { snapshot.cachedReport(reports, person) }
+                    val narrative = remember(report) { report?.legacyBody() }
+                    val daily = remember(report) { report?.dailyBody() }
+                    val disclosure = if (type == "daily") "生成时会将当日汇总、人设原文和记忆发送给配置的模型。"
+                        else "生成时会将周期汇总发送给配置的模型。"
+                    if (report != null && (narrative != null || daily != null)) {
+                        val source = if (report.generationStatus == "ok") report.modelName else "本地规则"
+                        Text("$source · 已保存", fontSize = 12.sp, color = Blue)
+                        if (report.generationStatus == "fallback_rule") {
+                            val details = completed?.takeIf { it.report.id == report.id }?.details ?: report.fallbackReason
+                            if (details != null) {
+                                if (details == "未配置 API Key") Text(details, color = Sub, fontSize = 13.sp)
+                                else AiErrorCard(details)
+                            }
+                        }
+                        val upgrade = type == "daily" && narrative != null
+                        if (upgrade || report.generationStatus == "fallback_rule" && prefs.hasKey) {
+                            if (prefs.hasKey) Text(disclosure, color = Sub, fontSize = 13.sp)
+                            OutlinedButton(onClick = { vm.tasks.generate(snapshot, retryLocal = true) },
+                                enabled = running == null) {
+                                Text(running?.progressText ?: if (upgrade) "生成四段深度分析" else "使用当前模型重新生成")
+                            }
+                        }
+                        if (daily != null) DailyReportCard(daily, person.name)
+                        else narrative?.let { NarrativeCard(it) }
+                    } else {
+                        Text(if (prefs.hasKey) disclosure
+                            else "在本机根据流水生成，离线也可使用。", color = Sub, fontSize = 13.sp)
+                        Button(onClick = { vm.tasks.generate(snapshot) }, enabled = running == null,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(running?.progressText ?: "生成" + sections[activeTab])
+                        }
                     }
                 }
             }

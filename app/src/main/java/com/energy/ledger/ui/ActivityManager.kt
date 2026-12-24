@@ -222,12 +222,22 @@ internal fun ActivityEditor(
     val duration = minutes.toIntOrNull()?.takeIf { it in 1..1440 }
     val renamed = activity != null && name.trim() != activity.name
     val hardDelete = activity != null && !sleep && ActivityPolicy.removal(activity, history, rules) == Removal.DELETE
+    val dialogBackdrop = rememberAmbientCanvasBackdrop()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (activity == null) "新增活动" else "编辑活动") },
-        modifier = Modifier.glass(RoundedCornerShape(28.dp)),
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .86f),
+        modifier = Modifier.glass(
+            shape = RoundedCornerShape(28.dp),
+            backdrop = dialogBackdrop,
+            surfaceAlpha = 0.82f,
+            blurRadius = 16.dp,
+            refractionHeight = 14.dp,
+            refractionAmount = 22.dp,
+            depthEffect = true
+        ),
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         text = {
+            LiquidDialogSurfaceScope {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 if (activity != null) Text("历史流水 $history 笔（含已删除） · App 规则 $rules 条", fontSize = 12.sp, color = Sub)
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -258,6 +268,7 @@ internal fun ActivityEditor(
                     }
                 }
             }
+            }
         },
         confirmButton = {
             TextButton(
@@ -281,7 +292,7 @@ internal fun ActivityEditor(
 
 @Composable
 private fun EditorCheck(text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Checkbox, onChange).heightIn(min = 42.dp),
+    Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange).heightIn(min = 42.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, onCheckedChange = null, enabled = enabled)
         Text(text, Modifier.padding(start = 9.dp), fontSize = 14.sp, color = if (enabled) Ink else Muted)

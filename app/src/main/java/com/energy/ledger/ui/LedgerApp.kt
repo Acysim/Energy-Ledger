@@ -1,6 +1,7 @@
 package com.energy.ledger.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -11,13 +12,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.energy.ledger.data.*
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -117,67 +120,132 @@ fun LedgerApp(vm: LedgerViewModel = viewModel()) {
             }
         }
     } else if (startupDone) UpdateDialogs(vm)
-    val viewport = rememberGraphicsLayer()
-    Scaffold(snackbarHost = { SnackbarHost(host) }, bottomBar = {
-        FrostedBar(viewport) {
-        NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp,
-            modifier = Modifier.height(64.dp), windowInsets = WindowInsets(0)) {
-            titles.forEachIndexed { index, title ->
-                NavigationBarItem(selected = tab == index, onClick = { go(index) },
-                    icon = { Icon(icons[index], null) }, label = { Text(title, fontSize = 12.sp) },
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Pink, selectedTextColor = Pink,
-                        unselectedTextColor = Sub, unselectedIconColor = Muted, indicatorColor = Blush))
-            }
-        }
-        }
-    }) { insets ->
-        val page = when {
-            permissions -> "permissions"
-            collecting -> "collection"
-            managing -> "manage"
-            else -> "tab-$tab"
-        }
-        pages.SaveableStateProvider(page) {
-            Column(Modifier.fillMaxSize().recordViewport(viewport).ambientCanvas()
-                .padding(top = insets.calculateTopPadding()).imePadding().verticalScroll(rememberScrollState())
-                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = insets.calculateBottomPadding() + 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (tab != 0 && !managing && !permissions && !collecting) Text(if (editing != null) "编辑流水" else titles[tab], fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp, modifier = Modifier.padding(vertical = 6.dp))
-                if (p == null || activities.isEmpty()) CircularProgressIndicator()
-                else if (permissions) PermissionCenter(vm, back = { permissions = false }) {
-                    permissions = false
-                    collecting = true
-                }
-                else if (collecting) {
-                    TextButton(onClick = { collecting = false }) { Text("‹  返回偏好设置") }
-                    CollectionPanel(vm) { permissions = true }
-                }
-                else if (managing) ActivityManager(vm, initialId) { managing = false }
-                else when (tab) {
-                    0 -> Home(vm, activities, cutoff, prefs.bubble, { row ->
-                        if (activities.any { it.id == row.activityId }) {
-                            editing = row
-                            if (!row.source.startsWith("auto_")) tab = 1
-                        }
-                        else vm.notifyUser("该活动已归档，请在活动管理中恢复后编辑")
-                    }, { go(2) }, { mode = 1; go(1) }, ::manage)
-                    1 -> {
-                        if (editing == null) Choices(listOf("一句话批量补录", "标准手动补录"), mode) { mode = it }
-                        if (editing == null && mode == 0) BatchForm(vm, activities, cutoff)
-                        else {
-                            val catalog by remember(vm) { vm.ledger.catalog.observeAll() }
-                                .collectAsStateWithLifecycle(activities)
-                            key(editing?.id) {
-                                ManualForm(catalog, cutoff, editing,
-                                    { vm.record(it, editing?.id) { if (tab == 1) go(0) } },
-                                    { item -> vm.runAction { vm.ledger.saveActivity(item) } }) { go(0) }
+    val canvasBackdrop = rememberLayerBackdrop()
+    val pageBackdrop = rememberLayerBackdrop()
+    val floatingBackdrop = rememberCombinedBackdrop(canvasBackdrop, pageBackdrop)
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdrop(canvasBackdrop).ambientCanvas())
+        CompositionLocalProvider(LocalCanvasBackdrop provides canvasBackdrop) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                snackbarHost = { LiquidSnackbarHost(host, floatingBackdrop) },
+                bottomBar = {
+                    LiquidBottomTabs(
+                        selectedTabIndex = { tab },
+                        onTabSelected = { go(it) },
+                        backdrop = floatingBackdrop,
+                        tabsCount = titles.size,
+                        accentColor = Pink
+                    ) {
+                        titles.forEachIndexed { index, title ->
+                            val selected = tab == index && !managing && !permissions && !collecting
+                            val tint = if (selected) Pink else Sub
+                            LiquidBottomTab(onClick = { go(index) }) {
+                                Icon(icons[index], contentDescription = title, tint = tint, modifier = Modifier.size(22.dp))
+                                Text(
+                                    title,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = tint
+                                )
                             }
                         }
                     }
-                    2 -> Review(vm, requireNotNull(p), prefs.bubble)
-                    3 -> Mine(vm, requireNotNull(p), prefs, activities,
-                        openPermissions = { permissions = true }, openCollection = { collecting = true }) { manage(null) }
+                }
+            ) { insets ->
+                val route = when {
+                    permissions -> AppRoute.Permissions
+                    collecting -> AppRoute.Collection
+                    managing -> AppRoute.Manage
+                    else -> AppRoute.Tab(tab)
+                }
+                Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                    AnimatedContent(
+                        targetState = route,
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = {
+                            val from = initialState
+                            val to = targetState
+                            when {
+                                from is AppRoute.Tab && to is AppRoute.Tab ->
+                                    liquidLateralTransition(forward = to.index > from.index, clipSize = true)
+                                from is AppRoute.Tab ->
+                                    liquidPushPopTransition(pushing = true, clipSize = true)
+                                to is AppRoute.Tab ->
+                                    liquidPushPopTransition(pushing = false, clipSize = true)
+                                from == AppRoute.Permissions && to == AppRoute.Collection ->
+                                    liquidPushPopTransition(pushing = true, clipSize = true)
+                                from == AppRoute.Collection && to == AppRoute.Permissions ->
+                                    liquidPushPopTransition(pushing = false, clipSize = true)
+                                else ->
+                                    liquidLateralTransition(forward = true, clipSize = true)
+                            }
+                        },
+                        contentKey = { it.key },
+                        label = "ledgerRoute"
+                    ) { target ->
+                        pages.SaveableStateProvider(target.key) {
+                            Column(Modifier.fillMaxSize()
+                                .padding(top = insets.calculateTopPadding()).imePadding().verticalScroll(rememberScrollState())
+                                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = insets.calculateBottomPadding() + 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (target is AppRoute.Tab && target.index != 0) Text(
+                                    if (target.index == 1 && editing != null) "编辑流水" else titles[target.index],
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 22.sp,
+                                    modifier = Modifier.padding(vertical = 6.dp)
+                                )
+                                if (p == null || activities.isEmpty()) CircularProgressIndicator()
+                                else when (target) {
+                                    AppRoute.Permissions -> PermissionCenter(vm, back = { permissions = false }) {
+                                        permissions = false
+                                        collecting = true
+                                    }
+                                    AppRoute.Collection -> {
+                                        TextButton(onClick = { collecting = false }) { Text("‹  返回偏好设置") }
+                                        CollectionPanel(vm) { permissions = true }
+                                    }
+                                    AppRoute.Manage -> ActivityManager(vm, initialId) { managing = false }
+                                    is AppRoute.Tab -> when (target.index) {
+                                        0 -> Home(vm, activities, cutoff, prefs.bubble, { row ->
+                                            if (activities.any { it.id == row.activityId }) {
+                                                editing = row
+                                                if (!row.source.startsWith("auto_")) tab = 1
+                                            }
+                                            else vm.notifyUser("该活动已归档，请在活动管理中恢复后编辑")
+                                        }, { go(2) }, { mode = 1; go(1) }, ::manage)
+                                        1 -> {
+                                            if (editing == null) Choices(listOf("一句话批量补录", "标准手动补录"), mode) { mode = it }
+                                            val formMode = if (editing != null) -1 else mode
+                                            AnimatedContent(
+                                                targetState = formMode,
+                                                transitionSpec = {
+                                                    liquidLateralTransition(forward = targetState > initialState)
+                                                },
+                                                label = "entryMode"
+                                            ) { activeMode ->
+                                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    if (activeMode == 0) BatchForm(vm, activities, cutoff)
+                                                    else {
+                                                        val catalog by remember(vm) { vm.ledger.catalog.observeAll() }
+                                                            .collectAsStateWithLifecycle(activities)
+                                                        key(editing?.id) {
+                                                            ManualForm(catalog, cutoff, editing,
+                                                                { vm.record(it, editing?.id) { if (tab == 1) go(0) } },
+                                                                { item -> vm.runAction { vm.ledger.saveActivity(item) } }) { go(0) }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        2 -> Review(vm, requireNotNull(p), prefs.bubble)
+                                        3 -> Mine(vm, requireNotNull(p), prefs, activities,
+                                            openPermissions = { permissions = true }, openCollection = { collecting = true }) { manage(null) }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -187,20 +255,22 @@ fun LedgerApp(vm: LedgerViewModel = viewModel()) {
         val rule = rules.find { it.packageName == row.packageName }
         ModalBottomSheet(onDismissRequest = { editing = null }, containerColor = CanvasBg,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(14.dp)) {
-                ManualForm(activities, cutoff, row, onSave = { draft ->
-                    vm.record(draft, row.id) {
-                        editing = null
-                        if (rule != null) suggestion = rule.copy(defaultPolarity = draft.polarity,
-                            defaultFeedbackTier = draft.tier)
-                    }
-                }, onAdd = {}, appLabel = rule?.appLabel, onIgnore = { item, future ->
-                    vm.runAction {
-                        vm.ledger.ignoreScreen(item, future)
-                        editing = null
-                        vm.notifyUser(if (future) "已移除本条并停止导入该 App" else "已忽略本条，余额已重算")
-                    }
-                }) { editing = null }
+            LiquidDialogSurfaceScope {
+                Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(14.dp)) {
+                    ManualForm(activities, cutoff, row, onSave = { draft ->
+                        vm.record(draft, row.id) {
+                            editing = null
+                            if (rule != null) suggestion = rule.copy(defaultPolarity = draft.polarity,
+                                defaultFeedbackTier = draft.tier)
+                        }
+                    }, onAdd = {}, appLabel = rule?.appLabel, onIgnore = { item, future ->
+                        vm.runAction {
+                            vm.ledger.ignoreScreen(item, future)
+                            editing = null
+                            vm.notifyUser(if (future) "已移除本条并停止导入该 App" else "已忽略本条，余额已重算")
+                        }
+                    }) { editing = null }
+                }
             }
         }
     }
@@ -242,4 +312,12 @@ fun DemoPanel(vm: LedgerViewModel) {
             vm.runAction { vm.recovery.clearLedger(); vm.selected.value = null; vm.notifyUser("账本已重置") }
         }) { Text("确认清空", color = Orange) } },
         dismissButton = { TextButton(onClick = { clear = false }) { Text("取消") } })
+}
+
+private sealed interface AppRoute {
+    val key: String
+    data class Tab(val index: Int) : AppRoute { override val key: String get() = "tab-$index" }
+    data object Permissions : AppRoute { override val key: String = "permissions" }
+    data object Collection : AppRoute { override val key: String = "collection" }
+    data object Manage : AppRoute { override val key: String = "manage" }
 }

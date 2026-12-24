@@ -121,11 +121,18 @@ private fun Context.installAllowed() = runCatching { packageManager.canRequestPa
 @Composable
 private fun UpdateDialog(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = dismiss) {
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = .85f))
-            .verticalScroll(rememberScrollState()).padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content)
+        LiquidDialogSurfaceScope {
+            Column(Modifier.fillMaxWidth().glass(
+                shape = RoundedCornerShape(24.dp),
+                surfaceAlpha = 0.80f,
+                blurRadius = 16.dp,
+                refractionHeight = 14.dp,
+                refractionAmount = 24.dp,
+                depthEffect = true
+            ).verticalScroll(rememberScrollState()).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content)
+        }
     }
 }
 

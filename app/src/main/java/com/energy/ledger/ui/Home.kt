@@ -77,8 +77,14 @@ fun Home(vm: LedgerViewModel, activities: List<Activity>, cutoff: Int, bubble: B
         }
         if (today != date) TextButton(onClick = { vm.selected.value = null }) { Text("回今天") }
         Spacer(Modifier.weight(1f))
-        Text(clockText(cutoff) + " 日切", Modifier.glass(CircleShape)
-            .padding(horizontal = 10.dp, vertical = 5.dp), color = Sub, fontSize = 12.sp)
+        Text(clockText(cutoff) + " 日切", Modifier.glass(
+            shape = CircleShape,
+            surfaceAlpha = 0.64f,
+            blurRadius = 10.dp,
+            refractionHeight = 7.dp,
+            refractionAmount = 12.dp,
+            shadow = LiquidSoftShadow
+        ).padding(horizontal = 10.dp, vertical = 5.dp), color = Sub, fontSize = 12.sp)
     }
     if (bubble && today == date) WarmBanner(vm, today, review)
     val timeline = rows ?: return

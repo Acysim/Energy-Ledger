@@ -21,9 +21,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
-    // Lifecycle 2.9's detector expects a newer KaCallableMemberCall ABI than AGP 8.7.
-    // The app uses StateFlow and has no LiveData. Keep all other release lint checks.
-    lint { disable += "NullSafeMutableLiveData" }
+    // Lifecycle 2.9 and Compose 1.10 (pulled in by backdrop) lint detectors expect a newer
+    // Kotlin Analysis API ABI than AGP 8.7 bundles. Keep all other release lint checks.
+    lint {
+        disable += listOf(
+            "NullSafeMutableLiveData",
+            "RememberInComposition",
+            "FrequentlyChangingValue",
+            "AutoboxingStateCreation"
+        )
+    }
     val localSigning = rootProject.file("keystore.properties")
     if (localSigning.isFile) {
         val keys = Properties().apply { localSigning.inputStream().use { load(it) } }
@@ -61,6 +68,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("io.github.kyant0:backdrop:1.0.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("androidx.room:room-runtime:2.7.2")

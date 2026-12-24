@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -73,8 +74,16 @@ internal fun PermissionOnboardingDialog(vm: LedgerViewModel, finish: (Permission
         }
     }
     Dialog(onDismissRequest = { choose(PermissionChoice.SKIP) }) {
-        Column(Modifier.fillMaxWidth().glass().ambientCanvas().verticalScroll(rememberScrollState())
-            .padding(19.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LiquidDialogSurfaceScope {
+            Column(Modifier.fillMaxWidth().glass(
+                shape = RoundedCornerShape(24.dp),
+                surfaceAlpha = 0.80f,
+                blurRadius = 16.dp,
+                refractionHeight = 14.dp,
+                refractionAmount = 24.dp,
+                depthEffect = true
+            ).verticalScroll(rememberScrollState())
+                .padding(19.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("开启权限，解锁自动记录", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Ink)
             for ((title, message) in listOf(
                 "使用情况访问权限" to "在本机统计屏幕时间、推算睡眠，不录音、不上传。",
@@ -95,6 +104,7 @@ internal fun PermissionOnboardingDialog(vm: LedgerViewModel, finish: (Permission
                 modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Border)) {
                 Text("暂不授权，直接体验", color = Sub)
             }
+        }
         }
     }
 }

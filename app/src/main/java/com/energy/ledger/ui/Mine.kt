@@ -2,6 +2,7 @@ package com.energy.ledger.ui
 
 import android.app.TimePickerDialog
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,78 +28,97 @@ fun Mine(vm: LedgerViewModel, profile: Profile, settings: Settings, activities: 
     val companion by vm.companion.collectAsStateWithLifecycle()
     val name = companion?.name ?: "提醒酱"
     var mode by rememberSaveable { mutableIntStateOf(0) }
-    var character by rememberSaveable { mutableStateOf(false) }
-    var updates by rememberSaveable { mutableStateOf(false) }
-    if (updates) {
-        BackHandler { updates = false }
-        TextButton(onClick = { updates = false }) { Text("‹  返回偏好设置") }
-        UpdatePanel(vm)
-        return
-    }
-    if (character) {
-        BackHandler { character = false }
-        CompanionPanel(vm) { character = false }
-        return
-    }
-    var api by rememberSaveable { mutableStateOf(false) }
-    if (api) {
-        BackHandler { api = false }
-        TextButton(onClick = { api = false }) { Text("‹  返回偏好设置") }
-        ApiPanel(vm, settings)
-        return
-    }
-    PermissionEntry(vm, openPermissions)
-    Choices(listOf("偏好设置", "个人模型", "数据备份"), mode) { mode = it }
-    when (mode) {
-        0 -> {
-            Panel {
-                SectionTitle("日常偏好")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("显示${name}状态气泡", Modifier.weight(1f), fontSize = 15.sp)
-                    Switch(checked = settings.bubble, onCheckedChange = { vm.runAction { vm.settings.showBubble(it) } })
+    var subPage by rememberSaveable { mutableStateOf(MineSubPage.ROOT) }
+    BackHandler(enabled = subPage != MineSubPage.ROOT) { subPage = MineSubPage.ROOT }
+    AnimatedContent(
+        targetState = subPage,
+        transitionSpec = {
+            liquidPushPopTransition(pushing = targetState != MineSubPage.ROOT)
+        },
+        label = "mineSubPage"
+    ) { page ->
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (page) {
+                MineSubPage.UPDATES -> {
+                    TextButton(onClick = { subPage = MineSubPage.ROOT }) { Text("‹  返回偏好设置") }
+                    UpdatePanel(vm)
                 }
-                HorizontalDivider(color = Border)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("日切时间", Modifier.weight(1f), fontSize = 15.sp)
-                    TextButton(onClick = {
-                        val t = profile.dayCutoffMinutes
-                        TimePickerDialog(context, { _, h, m ->
-                            vm.runAction { vm.ledger.cutoff(h * 60 + m); vm.selected.value = null }
-                        }, t / 60, t % 60, true).show()
-                    }) { Text(clockText(profile.dayCutoffMinutes) + "  ›") }
+                MineSubPage.CHARACTER -> {
+                    CompanionPanel(vm) { subPage = MineSubPage.ROOT }
                 }
-                Text("可选 00:00 至 08:00，修改后仅影响新记录。", color = Sub, fontSize = 12.sp)
+                MineSubPage.API -> {
+                    TextButton(onClick = { subPage = MineSubPage.ROOT }) { Text("‹  返回偏好设置") }
+                    ApiPanel(vm, settings)
+                }
+                MineSubPage.ROOT -> {
+                    PermissionEntry(vm, openPermissions)
+                    Choices(listOf("偏好设置", "个人模型", "数据备份"), mode) { mode = it }
+                    AnimatedContent(
+                        targetState = mode,
+                        transitionSpec = {
+                            liquidLateralTransition(forward = targetState > initialState)
+                        },
+                        label = "mineMode"
+                    ) { activeMode ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            when (activeMode) {
+                                0 -> {
+                                    Panel {
+                                        SectionTitle("日常偏好")
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("显示${name}状态气泡", Modifier.weight(1f), fontSize = 15.sp)
+                                            LiquidSwitch(checked = settings.bubble, onCheckedChange = { vm.runAction { vm.settings.showBubble(it) } })
+                                        }
+                                        HorizontalDivider(color = Border)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("日切时间", Modifier.weight(1f), fontSize = 15.sp)
+                                            TextButton(onClick = {
+                                                val t = profile.dayCutoffMinutes
+                                                TimePickerDialog(context, { _, h, m ->
+                                                    vm.runAction { vm.ledger.cutoff(h * 60 + m); vm.selected.value = null }
+                                                }, t / 60, t % 60, true).show()
+                                            }) { Text(clockText(profile.dayCutoffMinutes) + "  ›") }
+                                        }
+                                        Text("可选 00:00 至 08:00，修改后仅影响新记录。", color = Sub, fontSize = 12.sp)
+                                    }
+                                    Panel(Modifier.clickable { subPage = MineSubPage.CHARACTER }) {
+                                        SectionTitle("${name}人设与记忆", "编辑  ›")
+                                        Text("改名、头像、一键解析设定与自定义暖心话", color = Sub, fontSize = 13.sp)
+                                        if (settings.hasKey && settings.bubble) Text("首页生成提醒时会向所选模型发送人设、记忆、精力区间和主要活动。",
+                                            color = Sub, fontSize = 12.sp)
+                                    }
+                                    Panel(Modifier.clickable(onClick = manage)) {
+                                        SectionTitle("活动管理", "已置顶 ${activities.count { it.isPinnedQuick }} / 6  ›")
+                                        Text("新增与编辑活动、调整顺序、恢复归档", color = Sub, fontSize = 13.sp)
+                                    }
+                                    Panel(Modifier.clickable(onClick = openCollection)) {
+                                        SectionTitle("自动采集与规则", "设置  ›")
+                                        Text("屏幕使用时长、App 规则与睡眠识别", color = Sub, fontSize = 13.sp)
+                                    }
+                                    Panel(Modifier.clickable { subPage = MineSubPage.UPDATES }) {
+                                        SectionTitle("关于与云更新", "v" + com.energy.ledger.BuildConfig.VERSION_NAME + "  ›")
+                                        Text("检查新版本、管理更新来源和更新前备份", color = Sub, fontSize = 13.sp)
+                                    }
+                                    Panel(Modifier.clickable { subPage = MineSubPage.API }) {
+                                        SectionTitle("API 设置", if (settings.hasKey) "已启用  ›" else "本地模式  ›")
+                                        Text(settings.provider.label + "  ·  " + settings.current.model, fontSize = 13.sp, color = Sub)
+                                    }
+                                }
+                                1 -> Models(vm, profile, activities)
+                                2 -> {
+                                    BackupPanel(vm)
+                                    DemoPanel(vm)
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            Panel(Modifier.clickable { character = true }) {
-                SectionTitle("${name}人设与记忆", "编辑  ›")
-                Text("改名、头像、一键解析设定与自定义暖心话", color = Sub, fontSize = 13.sp)
-                if (settings.hasKey && settings.bubble) Text("首页生成提醒时会向所选模型发送人设、记忆、精力区间和主要活动。",
-                    color = Sub, fontSize = 12.sp)
-            }
-            Panel(Modifier.clickable(onClick = manage)) {
-                SectionTitle("活动管理", "已置顶 ${activities.count { it.isPinnedQuick }} / 6  ›")
-                Text("新增与编辑活动、调整顺序、恢复归档", color = Sub, fontSize = 13.sp)
-            }
-            Panel(Modifier.clickable(onClick = openCollection)) {
-                SectionTitle("自动采集与规则", "设置  ›")
-                Text("屏幕使用时长、App 规则与睡眠识别", color = Sub, fontSize = 13.sp)
-            }
-            Panel(Modifier.clickable { updates = true }) {
-                SectionTitle("关于与云更新", "v" + com.energy.ledger.BuildConfig.VERSION_NAME + "  ›")
-                Text("检查新版本、管理更新来源和更新前备份", color = Sub, fontSize = 13.sp)
-            }
-            Panel(Modifier.clickable { api = true }) {
-                SectionTitle("API 设置", if (settings.hasKey) "已启用  ›" else "本地模式  ›")
-                Text(settings.provider.label + "  ·  " + settings.current.model, fontSize = 13.sp, color = Sub)
-            }
-        }
-        1 -> Models(vm, profile, activities)
-        2 -> {
-            BackupPanel(vm)
-            DemoPanel(vm)
         }
     }
 }
+
+private enum class MineSubPage { ROOT, UPDATES, CHARACTER, API }
 
 @Composable
 private fun Models(vm: LedgerViewModel, profile: Profile, activities: List<Activity>) {

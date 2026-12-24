@@ -182,7 +182,7 @@ internal fun RecoverySettings(vm: LedgerViewModel) {
         SectionTitle("更新前备份")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("空库静默自动恢复", Modifier.weight(1f))
-            Switch(checked = silent, onCheckedChange = recovery::changeSilent)
+            LiquidSwitch(checked = silent, onCheckedChange = recovery::changeSilent)
         }
         Text("仅在没有流水时恢复最近的有效备份，会替换空账本的设置。重装或换机后若系统限制访问，可手动选择 latest_auto_backup.json。", color = Sub, fontSize = 13.sp)
         Text("备份含账本、人设原文、记忆、头像和偏好，请妥善保管。API 密钥需重新填写。", color = Sub, fontSize = 13.sp)

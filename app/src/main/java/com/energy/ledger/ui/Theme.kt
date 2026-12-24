@@ -68,8 +68,26 @@ fun LedgerTheme(content: @Composable () -> Unit) {
 
 @Composable
 fun Panel(modifier: Modifier = Modifier, compact: Boolean = false, glass: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val surface = if (glass) Modifier.glass() else Modifier.clip(CardShape).background(Color.White)
-        .border(0.7.dp, Border, CardShape)
+    val surface = if (glass) {
+        Modifier.glass(
+            shape = CardShape,
+            tint = Color.White,
+            surfaceAlpha = 0.68f,
+            blurRadius = 14.dp,
+            refractionHeight = 10.dp,
+            refractionAmount = 16.dp
+        )
+    } else {
+        Modifier.glass(
+            shape = CardShape,
+            tint = Color.White,
+            surfaceAlpha = 0.80f,
+            blurRadius = 10.dp,
+            refractionHeight = 6.dp,
+            refractionAmount = 10.dp,
+            shadow = LiquidSoftShadow
+        )
+    }
     Column(modifier.fillMaxWidth().then(surface).padding(horizontal = 15.dp, vertical = if (compact) 10.dp else 15.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp), content = content)
 }
@@ -87,16 +105,7 @@ fun SectionTitle(title: String, hint: String = "") {
 
 @Composable
 fun Choices(items: List<String>, index: Int, onPick: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(CanvasBg, RoundedCornerShape(12.dp)).padding(4.dp)) {
-        items.forEachIndexed { i, label ->
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                .background(if (i == index) Color.White else Color.Transparent)
-                .clickable { onPick(i) }.heightIn(min = 38.dp), contentAlignment = Alignment.Center) {
-                Text(label, color = if (i == index) Pink else Sub, fontSize = 14.sp,
-                    fontWeight = if (i == index) FontWeight.Bold else FontWeight.Normal)
-            }
-        }
-    }
+    LiquidSegmentedChoices(items = items, index = index, onPick = onPick)
 }
 
 fun number(value: Double): String = String.format(Locale.ROOT, "%.1f", value).removeSuffix(".0")
@@ -130,7 +139,14 @@ fun CompanionBanner(name: String, text: String, running: Boolean, onRefresh: () 
     Row(Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Mascot()
-        Row(Modifier.weight(1f).glass(RoundedCornerShape(5.dp, 16.dp, 16.dp, 16.dp), Sky)
+        Row(Modifier.weight(1f).glass(
+            shape = RoundedCornerShape(6.dp, 18.dp, 18.dp, 18.dp),
+            tint = Sky,
+            surfaceAlpha = 0.66f,
+            blurRadius = 12.dp,
+            refractionHeight = 9.dp,
+            refractionAmount = 14.dp
+        )
             .padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable(onClickLabel = "查看复盘", onClick = onClick)
                 .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp)) {

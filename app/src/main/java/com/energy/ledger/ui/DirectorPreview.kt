@@ -13,6 +13,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.energy.ledger.data.DailyState
 import com.energy.ledger.data.EnergyLog
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -45,22 +47,28 @@ internal fun DirectorPreview(close: () -> Unit) {
         totalDrain = -rows.filter { it.deltaEnergy < 0 }.sumOf { it.deltaEnergy },
         totalRestore = rows.filter { it.deltaEnergy > 0 }.sumOf { it.deltaEnergy })
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(CanvasBg).safeDrawingPadding().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("宣传片导演模式", Modifier.weight(1f), fontSize = 20.sp)
-                TextButton(onClick = close) { Text("退出") }
-            }
-            Text("演示画面 · ${step + 1} / ${scenes.size}    ${rows.last().activityNameSnapshot}", color = Sub)
-            Balance(day, rows.size)
-            EnergyChart(day, rows, 240)
-            Text("此处仅预览虚拟流水，个人账本不会发生变化。", color = Sub, fontSize = 13.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ playing = false; step-- }, enabled = step > 0) { Text("上一幕") }
-                Button({ if (!playing && step == scenes.lastIndex) step = 0; playing = !playing }) {
-                    Text(if (playing) "暂停" else "播放")
+        val previewBackdrop = rememberLayerBackdrop()
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().layerBackdrop(previewBackdrop).ambientCanvas())
+            CompositionLocalProvider(LocalCanvasBackdrop provides previewBackdrop) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("宣传片导演模式", Modifier.weight(1f), fontSize = 20.sp)
+                        TextButton(onClick = close) { Text("退出") }
+                    }
+                    Text("演示画面 · ${step + 1} / ${scenes.size}    ${rows.last().activityNameSnapshot}", color = Sub)
+                    Balance(day, rows.size)
+                    EnergyChart(day, rows, 240)
+                    Text("此处仅预览虚拟流水，个人账本不会发生变化。", color = Sub, fontSize = 13.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton({ playing = false; step-- }, enabled = step > 0) { Text("上一幕") }
+                        Button({ if (!playing && step == scenes.lastIndex) step = 0; playing = !playing }) {
+                            Text(if (playing) "暂停" else "播放")
+                        }
+                        TextButton({ playing = false; step++ }, enabled = step < scenes.lastIndex) { Text("下一幕") }
+                    }
                 }
-                TextButton({ playing = false; step++ }, enabled = step < scenes.lastIndex) { Text("下一幕") }
             }
         }
     }

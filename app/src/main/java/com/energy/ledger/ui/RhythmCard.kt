@@ -81,6 +81,7 @@ internal fun SleepSheet(vm: LedgerViewModel, date: LocalDate, today: LocalDate, 
                         onEdit: (EnergyLog) -> Unit, close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = close, containerColor = Color.White, contentColor = Ink,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        LiquidDialogSurfaceScope {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 18.dp, end = 18.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (sleep == null) {
@@ -100,6 +101,7 @@ internal fun SleepSheet(vm: LedgerViewModel, date: LocalDate, today: LocalDate, 
                     }
                 }, edit = { close(); onEdit(sleep) }, discard = { close(); vm.remove(sleep.id) })
             }
+        }
         }
     }
 }

@@ -168,7 +168,7 @@ fun ApiPanel(vm: LedgerViewModel, settings: Settings): Unit = with(vm.apiPanel) 
             color = Sub, fontSize = 12.sp, lineHeight = 18.sp)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("优先关闭思考模式以加速响应", Modifier.weight(1f), color = Ink, fontSize = 14.sp)
-            Switch(checked = settings.preferNoThinking, enabled = enabled, onCheckedChange = { checked ->
+            LiquidSwitch(checked = settings.preferNoThinking, enabled = enabled, onCheckedChange = { checked ->
                 vm.runAction {
                     try {
                         vm.settings.setPreferNoThinking(checked)

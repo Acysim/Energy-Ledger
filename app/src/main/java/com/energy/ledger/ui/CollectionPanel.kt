@@ -129,10 +129,10 @@ fun CollectionPanel(vm: LedgerViewModel, openPermissions: () -> Unit) {
 
 @Composable
 private fun CollectionSwitch(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Switch, change).heightIn(min = 48.dp),
+    Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 15.sp)
-        Switch(checked, onCheckedChange = null, enabled = enabled)
+        LiquidSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -153,6 +153,7 @@ private fun SleepOptions(prefs: CollectionPrefs, dismiss: () -> Unit, save: (Col
         onDismissRequest = dismiss,
         title = { Text("睡眠监测窗口") },
         text = {
+            LiquidDialogSurfaceScope {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Choices(listOf("20:00–14:00", "自定义"), if (custom) 1 else 0) { custom = it == 1 }
                 if (custom) {
@@ -167,6 +168,7 @@ private fun SleepOptions(prefs: CollectionPrefs, dismiss: () -> Unit, save: (Col
                 if (delay == null) Text("请输入 0 至 60 分钟。", fontSize = 13.sp, color = Orange)
                 CollectionSwitch("午睡监测", naps) { naps = it }
                 Text("12:00–16:30 之间连续息屏 20 至 120 分钟，可能识别为午休。", fontSize = 13.sp, color = Sub)
+            }
             }
         },
         confirmButton = {
@@ -347,6 +349,7 @@ internal fun RuleEditor(
         onDismissRequest = dismiss,
         title = { Text(rule.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
+            LiquidDialogSurfaceScope {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(rule.packageName, fontSize = 12.sp, color = Sub)
                 Choices(listOf("消耗精力", "恢复精力"), if (restore) 1 else 0) { restore = it == 1 }
@@ -378,6 +381,7 @@ internal fun RuleEditor(
                     CollectionSwitch("凌晨转为轻度扣血", flip) { flip = it }
                     Text("00:00–04:00 不回血。打开后，这段时间按轻度消耗计算。", color = Sub, fontSize = 12.sp)
                 }
+            }
             }
         },
         confirmButton = {
