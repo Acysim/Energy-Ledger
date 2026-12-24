@@ -134,16 +134,27 @@ struct RuleEditor: View {
                     Stepper("恢复上限 \(rule.decay) 分钟", value: $rule.decay, in: 1...1440, step: 5)
                     Toggle("凌晨 0–4 点转为半价消耗", isOn: $rule.flip)
                 }
-                Stepper("每小时 \(Int(rule.hourly)) 点", value: $rule.hourly, in: 1...100)
+                HStack {
+                    Text("每小时点数")
+                    TextField("0–100", value: Binding(get: { rule.hourly }, set: { rule.hourly = min(100, max(0, $0)) }),
+                              format: .number.precision(.fractionLength(0...1)))
+                        .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                }
+                Stepper("微调 \(amount(rule.hourly)) 点/小时", value: $rule.hourly, in: 0...100, step: 0.5)
             }.navigationTitle("使用规则")
             .toolbar {
                 Button("保存") {
+                    var clean = rule
+                    clean.name = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
                     if ledger.update({ book in
-                        book.rules.removeAll { $0.id == rule.id }
-                        book.rules.append(rule)
+                        book.rules.removeAll { $0.id == clean.id }
+                        book.rules.append(clean)
                     }) { dismiss() }
-                }.disabled(rule.name.trimmingCharacters(in: .whitespaces).isEmpty ||
-                           ledger.book.rules.contains { $0.id != rule.id && $0.name == rule.name })
+                }.disabled(rule.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                           ledger.book.rules.contains {
+                               $0.id != rule.id && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ==
+                                   rule.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                           })
             }
         }
     }

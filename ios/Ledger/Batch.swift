@@ -33,10 +33,10 @@ extension AIJobs {
                 minute 为开始时间距零点分钟数（主睡眠用醒来时间），duration 为持续分钟数，tier 为体感 1/2/3，restore 为恢复布尔值。
                 """
                 let result = try await ai.chat(prompt, input: text)
-                guard let a = result.firstIndex(of: "["), let b = result.lastIndex(of: "]"), a < b else {
-                    throw ServiceError("AI 未返回数组。")
+                guard let payload = AIText.extractJSON(result, opening: "[", closing: "]") else {
+                    throw ServiceError("AI 未返回有效的 JSON 数组。")
                 }
-                let items = try JSONDecoder().decode([Suggestion].self, from: Data(result[a...b].utf8))
+                let items = try JSONDecoder().decode([Suggestion].self, from: payload)
                 guard (1...100).contains(items.count) else { throw ServiceError("未识别活动或条目过多。") }
                 let rows = try items.map { suggestion in
                     let match = book.active.first(where: { $0.name == suggestion.name })
@@ -72,15 +72,30 @@ struct BatchView: View {
     @EnvironmentObject var ledger: Ledger
     @EnvironmentObject private var batch: AIJobs
     private var busy: Bool { batch.running.contains("一句话补录") }
-    private var stale: Bool {
-        batch.state.batchRows.contains { row in
-            row.unmatched != nil || row.cutoff != ledger.book.cutoff || !ledger.book.active.contains(where: { $0 == row.template }) ||
-                ledger.entries.contains(where: { $0.id == row.id })
-        }
-    }
+    @State private var excluded = Set<UUID>()
     @State private var draft: Entry?
+    @State private var creatingActivity: Template?
     @State private var manual = false
     let day: Date
+    var onCommitted: (Date) -> Void = { _ in }
+
+    private func isChecked(_ row: Entry) -> Bool {
+        row.unmatched == nil && !excluded.contains(row.id)
+    }
+
+    private func isStale(_ row: Entry) -> Bool {
+        row.cutoff != ledger.book.cutoff || !ledger.book.active.contains(where: { $0 == row.template }) ||
+            ledger.entries.contains(where: { $0.id == row.id })
+    }
+
+    private var selectedRows: [Entry] {
+        batch.state.batchRows.filter { isChecked($0) }
+    }
+
+    private var hasStaleSelected: Bool {
+        selectedRows.contains { isStale($0) }
+    }
+
     var body: some View {
         Form {
             Picker("模式", selection: $manual) {
@@ -88,6 +103,25 @@ struct BatchView: View {
                 Text("标准手动补录").tag(true)
             }.pickerStyle(.segmented)
             if manual {
+                Section("快捷入口") {
+                    Button {
+                        let clock = Calendar.current
+                        let yesterday = clock.date(byAdding: .day, value: -1, to: day) ?? day
+                        let start = clock.date(bySettingHour: 23, minute: 0, second: 0, of: yesterday) ?? yesterday
+                        let tpl = ledger.book.catalog.first { $0.id == Activity.sleep.id } ?? Template(.sleep)
+                        var sleepDraft = tpl.draft(ending: start.addingTimeInterval(Double(tpl.minutes * 60)), cutoff: ledger.book.cutoff)
+                        sleepDraft.start = start
+                        sleepDraft.wake = start.addingTimeInterval(Double(tpl.minutes * 60))
+                        draft = sleepDraft
+                    } label: {
+                        Label("补记昨晚主睡眠 · 23:00 开始", systemImage: "moon.stars.fill")
+                    }.tint(Palette.sleep)
+                    Button {
+                        creatingActivity = .custom("")
+                    } label: {
+                        Label("新建自定义活动", systemImage: "plus.circle")
+                    }.tint(Palette.blue)
+                }
                 Section("选择活动 · \(Book.key(day))") {
                     ForEach(ledger.book.active) { t in
                         Button {
@@ -104,76 +138,124 @@ struct BatchView: View {
                     }
                 }
             } else {
-            Section("补录到 \(Book.key(day)) · 在首页切换日期") {
-                Text("描述做过的事").font(.headline)
-                TextField("上午学两小时数学很累，午睡半小时", text: Binding(get: { batch.state.batchInput }, set: { batch.input($0) }), axis: .vertical).lineLimit(3...8).disabled(busy || !batch.state.batchRows.isEmpty)
-                HStack {
-                    Button("离线解析") { batch.parse(day, book: ledger.book, online: false) }
-                    Spacer()
-                    Button("AI 解析") { batch.parse(day, book: ledger.book, online: true) }.primaryAction()
-                }.buttonStyle(.bordered).disabled(batch.state.batchInput.isEmpty || busy || !batch.state.batchRows.isEmpty)
-                Text("AI 解析会将输入和活动名称发送到已配置的服务。").font(.caption)
-                if busy {
-                    ProgressView("解析中，可以切换页面")
-                    Button("取消解析") { batch.cancel("一句话补录") }
-                } else if let error = batch.state.interrupted["一句话补录"] {
-                    Text(error).foregroundStyle(.orange)
-                }
-                if let date = batch.state.batchDay, date != day {
-                    Text("原任务日期为 " + Book.key(date) + "，重新解析将使用首页当前日期。").font(.caption)
+                Section("补录到 \(Book.key(day)) · 在首页切换日期") {
+                    Text("描述做过的事").font(.headline)
+                    TextField("上午学两小时数学很累，午睡半小时", text: Binding(get: { batch.state.batchInput }, set: { batch.input($0) }), axis: .vertical).lineLimit(3...8).disabled(busy || !batch.state.batchRows.isEmpty)
+                    HStack {
+                        Button("离线解析") { excluded.removeAll(); batch.parse(day, book: ledger.book, online: false) }
+                        Spacer()
+                        Button("AI 解析") { excluded.removeAll(); batch.parse(day, book: ledger.book, online: true) }.primaryAction()
+                    }.buttonStyle(.bordered).disabled(batch.state.batchInput.isEmpty || busy || !batch.state.batchRows.isEmpty)
+                    Text("AI 解析会将输入和活动名称发送到已配置的服务。").font(.caption)
+                    if busy {
+                        ProgressView("解析中，可以切换页面")
+                        Button("取消解析") { batch.cancel("一句话补录") }
+                    } else if let error = batch.state.interrupted["一句话补录"] {
+                        AiErrorBanner(message: error)
+                    }
+                    if let date = batch.state.batchDay, date != day {
+                        Text("原任务日期为 " + Book.key(date) + "，重新解析将使用首页当前日期。").font(.caption)
+                    }
+                    if !batch.state.batchRows.isEmpty {
+                        Button("放弃候选，重新编辑") {
+                            excluded.removeAll()
+                            batch.edit { $0.batchRows = []; $0.batchStatus = "" }
+                        }
+                    }
+                    if !batch.state.batchStatus.isEmpty { Text(batch.state.batchStatus) }
                 }
                 if !batch.state.batchRows.isEmpty {
-                    Button("放弃候选，重新编辑") { batch.edit { $0.batchRows = []; $0.batchStatus = "" } }
-                }
-                if !batch.state.batchStatus.isEmpty { Text(batch.state.batchStatus) }
-            }
-            if !batch.state.batchRows.isEmpty {
-                Section("请核对日期和时长 · 点按修改，左滑移除") {
-                    ForEach(batch.state.batchRows) { row in
-                        if let part = row.unmatched {
-                            Label("未匹配 · " + part, systemImage: "questionmark.circle").foregroundStyle(.orange)
-                        } else {
-                        Button { draft = row } label: {
+                    Section("核对候选 · 勾选要记入的条目，点按可编辑") {
+                        ForEach(batch.state.batchRows) { row in
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("\(row.title) · \(row.minutes) 分钟 · \(row.restore ? "恢复" : "消耗")")
-                                Text(row.start.formatted(date: .abbreviated, time: .shortened)).font(.caption)
-                            }
-                        }.tint(row.restore ? Palette.green : Palette.pink)
-                        }
-                        Menu(row.unmatched == nil ? "更换活动" : "选择活动或略过") {
-                            ForEach(ledger.book.active) { t in
-                                Button(t.name) {
-                                    batch.edit { state in
-                                        if let i = state.batchRows.firstIndex(where: { $0.id == row.id }) {
-                                            state.batchRows[i] = row.rematched(to: t, cutoff: ledger.book.cutoff)
+                                HStack(alignment: .top, spacing: 10) {
+                                    Button {
+                                        if excluded.contains(row.id) { excluded.remove(row.id) }
+                                        else { excluded.insert(row.id) }
+                                    } label: {
+                                        Image(systemName: isChecked(row) ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(row.unmatched != nil ? Color.secondary.opacity(0.4) : (isChecked(row) ? Palette.pink : Color.secondary))
+                                            .font(.title3)
+                                    }.buttonStyle(.plain).disabled(row.unmatched != nil)
+                                    if let part = row.unmatched {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Label("未匹配（默认跳过）· " + part, systemImage: "questionmark.circle")
+                                                .foregroundStyle(.orange).font(.subheadline)
+                                            Text("可在下方为其指定活动，或保持未勾选直接跳过。").font(.caption2).foregroundStyle(.secondary)
                                         }
+                                    } else {
+                                        Button { draft = row } label: {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("\(row.title) · \(row.minutes) 分钟 · \(row.restore ? "恢复" : "消耗")")
+                                                    .foregroundStyle(row.restore ? Palette.green : Palette.pink)
+                                                Text("\(row.start.formatted(date: .abbreviated, time: .shortened)) · 体感 \(row.tier)")
+                                                    .font(.caption).foregroundStyle(.secondary)
+                                            }.frame(maxWidth: .infinity, alignment: .leading)
+                                        }.buttonStyle(.plain)
                                     }
                                 }
-                            }
-                            Button("略过这条", role: .destructive) { batch.edit { $0.batchRows.removeAll { $0.id == row.id } } }
-                        }.font(.caption).buttonStyle(.borderless)
-                    }.onDelete { indices in batch.edit { $0.batchRows.remove(atOffsets: indices) } }
-                    if stale { Text("请为未匹配或设置有变化的记录重新选择活动，略过已入账的记录。").foregroundStyle(.orange) }
-                    Button("确认记入 \(batch.state.batchRows.count) 笔") {
-                        if ledger.update({ $0.record(batch.state.batchRows) }) {
-                            batch.edit {
-                                $0.batchRows = []
-                                $0.batchInput = ""
-                                $0.batchDay = nil
-                                $0.batchStatus = "已保存，可在首页撤销本批。"
-                            }
+                                HStack {
+                                    Menu(row.unmatched == nil ? "更换活动" : "指定活动") {
+                                        ForEach(ledger.book.active) { t in
+                                            Button(t.name) {
+                                                excluded.remove(row.id)
+                                                batch.edit { state in
+                                                    if let i = state.batchRows.firstIndex(where: { $0.id == row.id }) {
+                                                        state.batchRows[i] = row.rematched(to: t, cutoff: ledger.book.cutoff)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Button("移除这条", role: .destructive) {
+                                            excluded.remove(row.id)
+                                            batch.edit { $0.batchRows.removeAll { $0.id == row.id } }
+                                        }
+                                    }.font(.caption).buttonStyle(.borderless)
+                                    if isChecked(row) && isStale(row) {
+                                        Text("设置已变，请重选活动").font(.caption2).foregroundStyle(.orange)
+                                    }
+                                }
+                            }.padding(.vertical, 2)
+                        }.onDelete { indices in
+                            for i in indices where i < batch.state.batchRows.count { excluded.remove(batch.state.batchRows[i].id) }
+                            batch.edit { $0.batchRows.remove(atOffsets: indices) }
                         }
-                    }.disabled(busy || stale || ledger.locked)
+                        if hasStaleSelected {
+                            Text("已勾选条目中存在日切或活动配置变更，请先重选活动或取消勾选。").foregroundStyle(.orange).font(.caption)
+                        }
+                        Button("确认记入已选 \(selectedRows.count) 笔") {
+                            let toSave = selectedRows
+                            guard !toSave.isEmpty else { return }
+                            let focusDay = toSave.map(\.day).max() ?? day
+                            if ledger.update({ $0.record(toSave) }) {
+                                excluded.removeAll()
+                                batch.edit {
+                                    $0.batchRows = []
+                                    $0.batchInput = ""
+                                    $0.batchDay = nil
+                                    $0.batchStatus = "已保存 \(toSave.count) 笔，可在首页撤销本批。"
+                                }
+                                onCommitted(focusDay)
+                            }
+                        }.primaryAction().disabled(busy || selectedRows.isEmpty || hasStaleSelected || ledger.locked)
+                    }
                 }
-            }
             }
         }.ledgerSurface().navigationTitle("补录").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $draft) { row in
             Editor(item: row) { updated in
-                if manual { guard ledger.save(updated) else { return } }
-                else if let i = batch.state.batchRows.firstIndex(where: { $0.id == row.id }) { batch.edit { $0.batchRows[i] = updated } }
-                draft = nil
+                if manual {
+                    guard ledger.save(updated) else { return }
+                    draft = nil
+                    onCommitted(updated.day)
+                } else {
+                    if let i = batch.state.batchRows.firstIndex(where: { $0.id == row.id }) {
+                        batch.edit { $0.batchRows[i] = updated }
+                    }
+                    draft = nil
+                }
             }
         }
+        .sheet(item: $creatingActivity) { ActivityEditor(t: $0) }
     }
 }
