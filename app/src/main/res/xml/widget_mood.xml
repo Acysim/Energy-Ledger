@@ -1,0 +1,5 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp" android:minHeight="110dp"
+    android:resizeMode="horizontal|vertical" android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_mood"
+    android:previewImage="@drawable/widget_mood_preview" android:widgetCategory="home_screen"/>

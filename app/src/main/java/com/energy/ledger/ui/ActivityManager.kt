@@ -127,11 +127,9 @@ fun ActivityManager(vm: LedgerViewModel, initialId: String?, onBack: () -> Unit)
     val selected = active.firstOrNull { it.id == id }
     // An empty ID explicitly opens creation. A stale ID must never become a new activity.
     if (id.isNotEmpty() && selected == null) return
-    val counts by key(id) {
-        produceState<Pair<Int, Int>?>(null, id) {
-            value = if (selected == null) 0 to 0 else with(vm.ledger.catalog) {
-                historyCount(id) to ruleCount(id)
-            }
+    val counts by loadedState<Pair<Int, Int>?>(null, vm, id) {
+        if (selected == null) 0 to 0 else with(vm.ledger.catalog) {
+            historyCount(id) to ruleCount(id)
         }
     }
     val (history, rules) = counts ?: return

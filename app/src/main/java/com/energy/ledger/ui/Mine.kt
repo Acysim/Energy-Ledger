@@ -10,6 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,7 +31,22 @@ fun Mine(vm: LedgerViewModel, profile: Profile, settings: Settings, activities: 
     val name = companion?.name ?: "提醒酱"
     var mode by rememberSaveable { mutableIntStateOf(0) }
     var character by rememberSaveable { mutableStateOf(false) }
+    var reminders by rememberSaveable { mutableStateOf(false) }
+    var health by rememberSaveable { mutableStateOf(false) }
     var updates by rememberSaveable { mutableStateOf(false) }
+    var api by rememberSaveable { mutableStateOf(false) }
+    val viewport = LocalPageScroll.current
+    LaunchedEffect(mode,character,reminders,updates,api,health) { viewport?.scrollTo(0) }
+    if (health) {
+        BackHandler { health = false }
+        HealthPanel(vm) { health = false }
+        return
+    }
+    if (reminders) {
+        BackHandler { reminders = false }
+        ReminderPanel(vm) { reminders = false }
+        return
+    }
     if (updates) {
         BackHandler { updates = false }
         TextButton(onClick = { updates = false }) { Text("‹  返回偏好设置") }
@@ -40,7 +58,6 @@ fun Mine(vm: LedgerViewModel, profile: Profile, settings: Settings, activities: 
         CompanionPanel(vm) { character = false }
         return
     }
-    var api by rememberSaveable { mutableStateOf(false) }
     if (api) {
         BackHandler { api = false }
         TextButton(onClick = { api = false }) { Text("‹  返回偏好设置") }
@@ -69,34 +86,59 @@ fun Mine(vm: LedgerViewModel, profile: Profile, settings: Settings, activities: 
                 }
                 Text("可选 00:00 至 08:00，修改后仅影响新记录。", color = Sub, fontSize = 12.sp)
             }
-            Panel(Modifier.clickable { character = true }) {
-                SectionTitle("${name}人设与记忆", "编辑  ›")
-                Text("改名、头像、一键解析设定与自定义暖心话", color = Sub, fontSize = 13.sp)
-                if (settings.hasKey && settings.bubble) Text("首页生成提醒时会向所选模型发送人设、记忆、精力区间和主要活动。",
-                    color = Sub, fontSize = 12.sp)
+            Panel(compact = true, glass = true) {
+                HealthLink(vm) { health = true }
+                HorizontalDivider(color = Border)
+                PreferenceLink(Mark.Bell, "通知与自动复盘", "权限体检、定时封账和通知胶囊", CoralInk) { reminders = true }
+                HorizontalDivider(color = Border)
+                PreferenceLink(Mark.Bubble, "${name}人设与记忆", "头像、官方预设、分享或导入配方", BlueInk) { character = true }
+                if (settings.hasKey && settings.bubble)
+                    Text("生成气泡时会向所选模型发送人设、记忆、精力区间和主要活动。",color=Sub,fontSize=12.sp)
+                HorizontalDivider(color = Border)
+                PreferenceLink(Mark.Sliders, "活动管理", "已置顶 ${activities.count { it.isPinnedQuick }} / 6 · 排序、编辑和归档",
+                    MintInk,manage)
+                HorizontalDivider(color = Border)
+                PreferenceLink(Mark.Phone,"自动采集与规则","屏幕时间、应用规则和睡眠识别",BlueInk,openCollection)
             }
-            Panel(Modifier.clickable(onClick = manage)) {
-                SectionTitle("活动管理", "已置顶 ${activities.count { it.isPinnedQuick }} / 6  ›")
-                Text("新增与编辑活动、调整顺序、恢复归档", color = Sub, fontSize = 13.sp)
-            }
-            Panel(Modifier.clickable(onClick = openCollection)) {
-                SectionTitle("自动采集与规则", "设置  ›")
-                Text("屏幕使用时长、App 规则与睡眠识别", color = Sub, fontSize = 13.sp)
-            }
-            Panel(Modifier.clickable { updates = true }) {
-                SectionTitle("关于与云更新", "v" + com.energy.ledger.BuildConfig.VERSION_NAME + "  ›")
-                Text("检查新版本、管理更新来源和更新前备份", color = Sub, fontSize = 13.sp)
-            }
-            Panel(Modifier.clickable { api = true }) {
-                SectionTitle("API 设置", if (settings.hasKey) "已启用  ›" else "本地模式  ›")
-                Text(settings.provider.label + "  ·  " + settings.current.model, fontSize = 13.sp, color = Sub)
+            Panel(compact = true, glass = true) {
+                PreferenceLink(Mark.Star,"API 设置",if (settings.hasKey)
+                    settings.provider.label + "  ·  " + settings.current.model else "本地模式 · 可选接入自己的模型", CoralInk) { api = true }
+                HorizontalDivider(color = Border)
+                PreferenceLink(Mark.Shield,"关于与云更新","v"+com.energy.ledger.BuildConfig.VERSION_NAME+
+                    "  ·  检查更新和更新前备份",BlueInk) { updates = true }
             }
         }
         1 -> Models(vm, profile, activities)
         2 -> {
             BackupPanel(vm)
-            DemoPanel(vm)
+            ResetLedgerPanel(vm)
         }
+    }
+}
+
+@Composable
+internal fun HealthLink(vm: LedgerViewModel, open: () -> Unit) {
+    val prefs by vm.healthStore.prefs.collectAsStateWithLifecycle(HealthPrefs())
+    PreferenceLink(Mark.Pulse, "系统健康数据", when {
+        prefs.connect -> "已选 ${prefs.metrics.size} 项 · 近 ${prefs.days} 天 · ${prefs.exercise.label}"
+        prefs.counter -> "手机计步 · 可接入健康连接"
+        else -> "睡眠、步数和手表运动 · 可选接入"
+    }, MintInk, open)
+}
+
+@Composable
+private fun PreferenceLink(mark: Mark, title: String, subtitle: String, accent: Color, open: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Row(Modifier.fillMaxWidth().pressDepth(source,.98f).clip(CardShape)
+        .clickable(interactionSource=source,indication=null,onClick=open)
+        .padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        RoundMark(mark,accent)
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            Text(title,fontWeight=FontWeight.SemiBold,fontSize=15.sp,lineHeight=20.sp)
+            Text(subtitle,color=Sub,fontSize=12.sp,lineHeight=18.sp)
+        }
+        Symbol(Mark.Arrow,Muted,Modifier.size(16.dp))
     }
 }
 

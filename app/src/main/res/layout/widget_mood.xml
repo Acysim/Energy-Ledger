@@ -1,0 +1,7 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_glass" android:padding="5dp">
+    <ImageView android:id="@+id/widget_art" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:src="@drawable/mascot_gemini_fallback" android:scaleType="fitCenter"
+        android:contentDescription="@string/mood_name"/>
+</FrameLayout>

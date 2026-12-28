@@ -1,22 +1,23 @@
 {
-  "versionCode": 12,
-  "versionName": "2.9",
-  "publishedAt": "2026-12-23",
-  "apkSizeBytes": 3100963,
-  "sha256": "940a644e962d09d432d1d28712969f70928e783a96538dd71563ba55d8dc475c",
+  "versionCode": 15,
+  "versionName": "3.0",
+  "publishedAt": "2026-12-28",
+  "apkSizeBytes": 3675369,
+  "sha256": "7bc1c55e7dd5aa089209a344be65bc5265217f726240e3f3ada9fcf7a5ba082d",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/Acysim/Energy-Ledger/releases/download/v2.9/EnergyLedger-v2.9-release.apk",
-    "https://github.com/Acysim/Energy-Ledger/releases/download/v2.9/EnergyLedger-v2.9-release.apk"
+    "https://gh-proxy.com/https://github.com/Acysim/Energy-Ledger/releases/download/v3.0/EnergyLedger-v3.0-release.apk",
+    "https://github.com/Acysim/Energy-Ledger/releases/download/v3.0/EnergyLedger-v3.0-release.apk"
   ],
   "forceUpdate": false,
   "changelog": [
-    "每次打开应用或从后台返回时都会检查更新。",
-    "选择「稍后」仅关闭本次提醒，选择「忽略此版本」后有更高版本才会再次提醒。",
-    "检查更新时保留正在进行的下载、备份和安装流程。"
+    "首页能量舱焕新，可接入睡眠与运动数据",
+    "新增桌面组件、通知栏快记和自动复盘",
+    "跨日查流水，分析脑力、体力与情绪收支",
+    "试算休息时长，分享提醒酱配方和战报"
   ],
   "panDownload": {
     "label": "蓝奏云网盘下载",
-    "url": "https://wwbit.lanzoul.com/iGNXi4kjyj3a",
-    "code": "beau"
+    "url": "https://wwbit.lanzoul.com/iuWDB4l1ng6h",
+    "code": "6keb"
   }
 }

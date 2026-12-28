@@ -47,7 +47,10 @@ private fun ActivityModel.learn(log: EnergyLog, activity: Activity): Pair<Activi
 class Ledger(val db: LedgerDatabase) {
     val dao = db.dao()
 
-    suspend fun initialize() = Seed.ensure(db, EnergyEngine.logicalDate(LocalDateTime.now()).toString())
+    suspend fun initialize() {
+        Seed.ensure(db, EnergyEngine.logicalDate(LocalDateTime.now()).toString())
+        indexLegacyReports()
+    }
 
     suspend fun save(draft: Draft, replaceId: String? = null): String =
         write(listOf(draft), replaceId).single()
@@ -102,6 +105,16 @@ class Ledger(val db: LedgerDatabase) {
             require(end.toInstant().toEpochMilli() - start.toInstant().toEpochMilli() >= d.minutes * 60000L)
             val date = EnergyEngine.logicalDate(start.toLocalDateTime(), end.toLocalDateTime(),
                 a.durationCurveType == "sleep_cap", cutoff).toString()
+            // A later explicit main sleep replaces only an untouched Health Connect estimate.
+            // Preserve the receipt and tombstone even if the replacement is subsequently deleted.
+            if (a.durationCurveType == "sleep_cap" && automatic?.source != HEALTH_SLEEP) {
+                val superseded = db.health().sleeps(date, a.id).filter {
+                    !it.isDeleted && !it.isUserOverridden && it.source == HEALTH_SLEEP
+                }
+                if (superseded.isNotEmpty()) dao.putLogs(superseded.map {
+                    it.copy(isDeleted = true, deletedAt = now, updatedAt = now)
+                })
+            }
             if (automatic != null) ensureDailyStateExists(listOf(date), { dao.day(it) != null }, dao::putDays)
             val snapshot = replaced?.takeIf { it.activityId == a.id }?.activityNameSnapshot ?: a.name
             val log = EnergyLog(logicalDate = date, activityId = a.id, activityNameSnapshot = snapshot,

@@ -227,7 +227,27 @@ class UsageCollector(context: Context) {
         }
     }
 
-    private fun readEvents(from: Long, until: Long): List<Signal> {
+    /** Pull closed sessions from the previous window before sealing. Do not bill an open tail. */
+    internal suspend fun collectClosingDay(ledger: Ledger, day: java.time.LocalDate, cutoff: Int) {
+        val p = prefs.first()
+        if ((!p.screen && !p.sleep) || !granted()) return
+        syncLock.withLock {
+            val end = day.plusDays(1).atMinute(cutoff).epoch() - 1
+            val windows = usageWindows(end, cutoff, p)
+            val extra = SignalHistory.read(app, System.currentTimeMillis())
+            fun read(window: EventWindow?) = window?.let { w ->
+                readEvents(w.from, w.until + 1) + extra.filter { it.at in w.from..w.until }
+            }.orEmpty()
+            val sleep = read(windows.sleep)
+            val plan = planUsage(read(windows.screen), p, end, cutoff, excluded, sleep)
+            if (plan.spans.isNotEmpty() || plan.rests.isNotEmpty()) {
+                val apps = plan.visits.map { it.packageName }.distinct().associateWith(catalog::describe)
+                ledger.postUsage(plan, sleep, p, end, apps, cutoff)
+            }
+        }
+    }
+
+    internal fun readEvents(from: Long, until: Long): List<Signal> {
         val manager = checkNotNull(app.getSystemService(UsageStatsManager::class.java)) { "系统使用情况服务不可用" }
         val stream = manager.queryEvents(from, until)
         val event = Event()

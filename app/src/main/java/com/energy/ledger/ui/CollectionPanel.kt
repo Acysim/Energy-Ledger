@@ -46,7 +46,17 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.energy.ledger.data.*
 
 @Composable
-fun CollectionPanel(vm: LedgerViewModel, openPermissions: () -> Unit) {
+fun CollectionPanel(vm: LedgerViewModel, close: (() -> Unit)? = null, openPermissions: () -> Unit) {
+    var health by rememberSaveable { mutableStateOf(false) }
+    val viewport = LocalPageScroll.current
+    LaunchedEffect(health) { viewport?.scrollTo(0) }
+    if (health) {
+        androidx.activity.compose.BackHandler { health = false }
+        HealthPanel(vm) { health = false }
+        return
+    }
+    if (close != null) TextButton(onClick = close) { Text("‹  返回偏好设置") }
+    Panel(compact = true, glass = true) { HealthLink(vm) { health = true } }
     val collector = vm.collector
     val problem by CollectionDiagnostics.last.collectAsStateWithLifecycle()
     problem?.let { details ->
@@ -119,12 +129,6 @@ fun CollectionPanel(vm: LedgerViewModel, openPermissions: () -> Unit) {
         if (it != prefs) sync(it)
     }
     RuleList(vm, openPermissions)
-    Panel(compact = true) {
-        SectionTitle("采集调试", "无需系统授权")
-        Text("模拟数据会写入本机账本，参与当日精力计算。", fontSize = 13.sp, color = Sub)
-        OutlinedButton({ vm.simulateScreen() }, Modifier.fillMaxWidth()) { Text("模拟导入今日屏幕使用记录") }
-        OutlinedButton({ vm.simulateSleep() }, Modifier.fillMaxWidth()) { Text("模拟昨晚睡眠事件流") }
-    }
 }
 
 @Composable
@@ -208,8 +212,8 @@ private fun RulePicker(vm: LedgerViewModel, rules: List<AppEnergyRule>, openPerm
     }
     val apps = remember(scan, rules) { scan?.merge(context.packageName, rules).orEmpty() }
     // Include archived codes when reserving a unique fallback name and ID for the editor.
-    val activities by remember(vm) { vm.ledger.catalog.observeAll() }
-        .collectAsStateWithLifecycle(vm.activities.value)
+    val activities = remember(vm) { vm.ledger.catalog.observeAll() }
+        .collectAsStateWithLifecycle(initialValue = null).value ?: return
     val defaults = remember(activities) { AppRuleDefaults(activities) }
     val newOther = defaults.other.takeIf { other -> activities.none { it.id == other.id } }
     var query by rememberSaveable { mutableStateOf("") }
@@ -287,8 +291,8 @@ private fun RuleRow(catalog: AppCatalog, rule: AppEnergyRule, configured: Boolea
         rule.defaultPolarity == "restore" -> 0
         else -> 1
     }
-    val icon by produceState<ImageBitmap?>(null, catalog, rule.packageName) {
-        value = catalog.icon(rule.packageName)?.asImageBitmap()
+    val icon by loadedState<ImageBitmap?>(null, catalog, rule.packageName) {
+        catalog.icon(rule.packageName)?.asImageBitmap()
     }
     Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {

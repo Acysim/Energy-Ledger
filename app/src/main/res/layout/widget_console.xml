@@ -1,0 +1,30 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:background="@drawable/widget_glass" android:padding="7dp">
+    <ImageView android:id="@+id/widget_art" android:layout_width="0dp" android:layout_weight="1.35"
+        android:layout_height="match_parent" android:contentDescription="@string/console_name"
+        android:scaleType="fitCenter" android:src="@drawable/mascot_gemini_fallback"/>
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent">
+        <TextView android:id="@+id/widget_quick" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:layout_marginVertical="1dp"
+            android:gravity="center" android:background="@drawable/widget_pink" android:textColor="#BE3C66"
+            android:textSize="13sp" android:textStyle="bold" android:text="@string/label_quick"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="14sp"/>
+        <TextView android:id="@+id/widget_sentence" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:layout_marginVertical="1dp"
+            android:gravity="center" android:background="@drawable/widget_blue" android:textColor="#126D9D"
+            android:textSize="13sp" android:textStyle="bold" android:text="@string/label_sentence"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="14sp"/>
+        <TextView android:id="@+id/widget_rest" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:layout_marginVertical="1dp"
+            android:gravity="center" android:background="@drawable/widget_green" android:textColor="#117958"
+            android:textSize="13sp" android:textStyle="bold" android:text="@string/label_rest"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="14sp"/>
+        <Chronometer android:id="@+id/widget_countdown" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:layout_marginVertical="1dp"
+            android:gravity="center" android:background="@drawable/widget_green" android:textColor="#087355"
+            android:textSize="13sp" android:textStyle="bold" android:visibility="gone"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="14sp"/>
+    </LinearLayout>
+</LinearLayout>

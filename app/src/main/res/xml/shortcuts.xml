@@ -1,0 +1,17 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="quick" android:enabled="true" android:icon="@drawable/ic_ledger"
+        android:shortcutShortLabel="@string/label_quick">
+        <intent android:action="com.energy.ledger.quick" android:targetPackage="@string/ledger_package"
+            android:targetClass="com.energy.ledger.QuickActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="sentence" android:enabled="true" android:icon="@drawable/ic_ledger"
+        android:shortcutShortLabel="@string/label_sentence">
+        <intent android:action="com.energy.ledger.sentence" android:targetPackage="@string/ledger_package"
+            android:targetClass="com.energy.ledger.QuickActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="rest" android:enabled="true" android:icon="@drawable/ic_ledger"
+        android:shortcutShortLabel="@string/label_rest">
+        <intent android:action="com.energy.ledger.rest" android:targetPackage="@string/ledger_package"
+            android:targetClass="com.energy.ledger.QuickActivity"/>
+    </shortcut>
+</shortcuts>

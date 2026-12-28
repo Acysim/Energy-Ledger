@@ -161,6 +161,17 @@ object EnergyEngine {
         return debt + if (sleep.feedbackTier == 1) 5.0 else 0.0
     }
 
+    /** Shared by replay and the read-only "what if" controls. */
+    fun afterActivity(before: Double, cap: Double, polarity: String, minutes: Int,
+                      curve: String, rate: Double, scale: Double): Double {
+        val change = when {
+            curve == "sleep_cap" -> 0.0
+            polarity == "drain" -> -scale * rate * durationFactor(minutes, curve) * amplifier(before, polarity)
+            else -> rate * durationFactor(minutes, curve)
+        }
+        return (before + change).coerceIn(0.0, cap)
+    }
+
     /** Rebuild one logical day. The longest main sleep sets the cap exactly once. */
     fun replay(
         entries: List<Entry>,
@@ -179,13 +190,7 @@ object EnergyEngine {
         var restore = 0.0
         val lines = ordered.map { entry ->
             val before = energy
-            val change = when {
-                entry.curve == "sleep_cap" -> 0.0
-                entry.polarity == "drain" -> -scale * entry.rate *
-                    durationFactor(entry.durationMin, entry.curve) * amplifier(before, entry.polarity)
-                else -> entry.rate * durationFactor(entry.durationMin, entry.curve)
-            }
-            energy = (before + change).coerceIn(0.0, cap)
+            energy = afterActivity(before, cap, entry.polarity, entry.durationMin, entry.curve, entry.rate, scale)
             // Count only usable energy, so the three channels and day totals reconcile.
             val delta = energy - before
             if (delta < 0) drain -= delta else restore += delta

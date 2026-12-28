@@ -69,8 +69,8 @@ fun BackupPanel(vm: LedgerViewModel) {
     }
 
     Panel {
-        SectionTitle("数据备份", if (busy) "处理中…" else "v5 · 兼容 v2/v3/v4")
-        Text("JSON 保留归档活动、规则、流水、模型、复盘、人设原文、记忆、头像与日常偏好。请妥善保管，不含 API Key。CSV 仅包含有效流水。", color = Sub, fontSize = 13.sp)
+        SectionTitle("数据备份", if (busy) "处理中…" else "v7 · 兼容 v2–v6")
+        Text("JSON 包含活动与规则、流水、模型、复盘、人设与记忆、头像、日常偏好、健康快照和入账回执，请妥善保管。不会导出 API Key、系统授权或计步器原始读数。CSV 只包含有效流水。", color = Sub, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { jsonExport.launch("精力账本-" + LocalDate.now() + ".json") },

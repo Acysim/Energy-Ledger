@@ -1,0 +1,18 @@
+<resources>
+    <string name="label_quick">快捷记一笔</string>
+    <string name="label_sentence">一句话补录</string>
+    <string name="label_rest">开始回血</string>
+    <string name="mood_name">提醒酱心情卡</string>
+    <string name="console_name">精力控制台</string>
+    <string name="tile_name">精力快记</string>
+    <style name="Theme.Ledger.Quick" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:colorAccent">#FB7299</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>

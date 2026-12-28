@@ -170,24 +170,24 @@ internal fun safeMapping(rule: AppEnergyRule, activities: Map<String, Activity>,
 /** Polls and edits serialize in Room. Never train on an unreviewed automatic estimate. */
 suspend fun Ledger.importUsage(
     events: List<Signal>, prefs: CollectionPrefs, now: Long, apps: Map<String, AppInfo>,
-    excluded: Set<String> = emptySet(), simulation: Boolean = false
+    excluded: Set<String> = emptySet()
 ): Int = atStage("数据库事务写入") {
     db.withTransaction {
         val cutoff = dao.profile()?.dayCutoffMinutes ?: 240
         val plan = planUsage(events, prefs, now, cutoff, excluded)
-        importInsideTransaction(events, prefs, now, apps, plan, simulation, cutoff)
+        importInsideTransaction(events, prefs, now, apps, plan, cutoff)
     }
 }
 
 internal suspend fun Ledger.postUsage(plan: UsagePlan, sleepEvents: List<Signal>, prefs: CollectionPrefs,
                                       now: Long, apps: Map<String, AppInfo>, cutoff: Int): Int =
     atStage("数据库事务写入") {
-        db.withTransaction { importInsideTransaction(sleepEvents, prefs, now, apps, plan, false, cutoff) }
+        db.withTransaction { importInsideTransaction(sleepEvents, prefs, now, apps, plan, cutoff) }
     }
 
 private suspend fun Ledger.importInsideTransaction(
     events: List<Signal>, prefs: CollectionPrefs, now: Long, apps: Map<String, AppInfo>,
-    plan: UsagePlan, simulation: Boolean, cutoff: Int
+    plan: UsagePlan, cutoff: Int
 ): Int {
     if (dao.profile() == null) Seed.insert(dao, EnergyEngine.logicalDate(now.localTime()).toString())
     val profile = requireNotNull(dao.profile())
@@ -195,7 +195,6 @@ private suspend fun Ledger.importInsideTransaction(
     fun date(at: Long) = EnergyEngine.logicalDate(at.localTime(), cutoff)
     ensureDailyStateExists(plan.dates, { dao.day(it) != null }, dao::putDays)
     val activities = dao.activities().associateBy { it.id }.toMutableMap()
-    val prefix = if (simulation) "demo:" else ""
     val changed = mutableListOf<EnergyLog>()
     val sessions = mutableListOf<AutoSleepSession>()
     if (prefs.screen) {
@@ -217,17 +216,17 @@ private suspend fun Ledger.importInsideTransaction(
         }
         if (pendingRules.isNotEmpty()) dao.putRules(pendingRules)
         val today = date(now).toString()
-        if (!simulation && plan.spans.isNotEmpty()) {
+        if (plan.spans.isNotEmpty()) {
             val visible = plan.visits.filter { rules[it.packageName]?.isIgnored != true }
             if (dao.visitsForDay(today) != visible) dao.replaceVisits(today, visible)
         }
-        val imported = plan.spans.map { prefix + SyncPolicy.key(it) }.chunked(800)
+        val imported = plan.spans.map { SyncPolicy.key(it) }.chunked(800)
             .flatMap { dao.importedScreens(it) }.associateBy { it.externalRefKey }
         val tracks = mutableMapOf<Pair<String, String>, ActivityModel>()
         for (span in plan.spans) {
             val day = date(span.start)
             val rule = rules[span.pkg] ?: continue
-            val key = prefix + SyncPolicy.key(span)
+            val key = SyncPolicy.key(span)
             val old = imported[key]
             if (!SyncPolicy.accepts(rule, span)) {
                 SyncPolicy.correction(old, span, today, rule, now)?.let { changed += it }
@@ -244,7 +243,7 @@ private suspend fun Ledger.importInsideTransaction(
                 startedAt = span.start, endedAt = span.end, durationMin = span.minutes,
                 source = "auto_screen_time", packageName = span.pkg, externalRefKey = key,
                 crossesDayCutoff = day != date(span.end), usedRatePerHour = effect.points * 60 / span.minutes,
-                modelConfidenceSnapshot = model.confidenceLevel, note = if (simulation) "模拟屏幕记录" else ""
+                modelConfidenceSnapshot = model.confidenceLevel
             ).replacing(old)
         }
     }
@@ -254,7 +253,8 @@ private suspend fun Ledger.importInsideTransaction(
         for (rest in plan.rests) {
             val day = date(rest.end)
             val a = if (rest.nap) nap else main
-            val key = prefix + "sleep:$day:" + if (rest.nap) "nap:${rest.start}" else "main"
+            if (!rest.nap && db.health().sleeps(day.toString(), a.id).any { it.source == HEALTH_SLEEP }) continue
+            val key = "sleep:$day:" + if (rest.nap) "nap:${rest.start}" else "main"
             val old = dao.imported(key)
             if (!SyncPolicy.accepts(old, rest.end) || changed.any { it.externalRefKey == key }) continue
             val previous = old?.let { dao.linkedSession(it.id) }
@@ -266,7 +266,7 @@ private suspend fun Ledger.importInsideTransaction(
                 polarity = "restore", feedbackTier = SyncPolicy.tier(rest), startedAt = rest.start,
                 endedAt = rest.end, durationMin = rest.minutes, source = "auto_sleep", externalRefKey = key,
                 crossesDayCutoff = date(rest.start) != day, usedRatePerHour = model.learnedRatePerHour,
-                modelConfidenceSnapshot = model.confidenceLevel, note = if (simulation) "模拟睡眠记录" else ""
+                modelConfidenceSnapshot = model.confidenceLevel
             ).replacing(old)
             changed += log
             val session = AutoSleepSession(logicalDate = log.logicalDate, sleepType = if (rest.nap) "nap" else "main_sleep",

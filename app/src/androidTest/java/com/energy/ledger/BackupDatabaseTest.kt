@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
+@org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class BackupDatabaseTest {
     @Test fun restoreReplacesAllTablesAndRollsBackAfterInsertFailure() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

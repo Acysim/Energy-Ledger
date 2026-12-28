@@ -52,6 +52,8 @@ private object FullEvent : FullRow<CalibrationEvent>(CalibrationEvent.serializer
 private object FullReport : FullRow<AiReport>(AiReport.serializer())
 private object FullRule : FullRow<AppEnergyRule>(AppEnergyRule.serializer())
 private object FullSession : FullRow<AutoSleepSession>(AutoSleepSession.serializer())
+private object FullHealth : FullRow<HealthSnapshot>(HealthSnapshot.serializer())
+private object FullHealthReceipt : FullRow<HealthReceipt>(HealthReceipt.serializer())
 
 @Serializable
 data class Backup(
@@ -69,6 +71,11 @@ data class Backup(
     @SerialName("companion_profile")
     val companions: List<@Serializable(with = FullCompanion::class) CompanionProfile> = listOf(CompanionProfile()),
     @SerialName("device_preferences") val preferences: BackupPreferences? = null,
+    @SerialName("daily_archives") val archives: List<DailyArchive> = emptyList(),
+    @SerialName("persona_cards") val cards: List<PersonaCard> = emptyList(),
+    @SerialName("badge_unlocks") val badges: List<BadgeUnlock> = emptyList(),
+    @SerialName("health_snapshots") val health: List<@Serializable(with = FullHealth::class) HealthSnapshot> = emptyList(),
+    @SerialName("health_sync_receipts") val healthReceipts: List<@Serializable(with = FullHealthReceipt::class) HealthReceipt> = emptyList(),
 ) {
     companion object {
         private val json = Json { encodeDefaults = true }
@@ -77,8 +84,11 @@ data class Backup(
         /** One consistent view of all tables. No device preferences or API credentials. */
         suspend fun capture(db: LedgerDatabase) = db.withTransaction {
             with(db.dao()) {
-                Backup(5, listOf(requireNotNull(profile())), activities(), models(), days(),
-                    batches(), logs(), events(), reports(), rules(), sessions(), listOf(requireNotNull(companionProfile())))
+                Backup(7, listOf(requireNotNull(profile())), activities(), models(), days(),
+                    batches(), logs(), events(), reports(), rules(), sessions(), listOf(requireNotNull(companionProfile())),
+                    archives = db.journal().archives(), cards = db.journal().cards(), badges = db.journal().badges(),
+                    health = db.health().snapshots().map { it.copy(lastCounter = null, counterBoot = null) },
+                    healthReceipts = db.health().receipts())
             }
         }
 
@@ -86,9 +96,13 @@ data class Backup(
             val data = try {
                 val file = json.decodeFromStream<JsonObject>(input)
                 val version = file.getValue("schema_version")
-                require(("companion_profile" in file) == (version in setOf(JsonPrimitive(4), JsonPrimitive(5))))
+                require(("companion_profile" in file) == (version in (4..7).map { JsonPrimitive(it) }))
+                if (version == JsonPrimitive(7)) require(file.keys.containsAll(
+                    listOf("health_snapshots", "health_sync_receipts")))
+                if (version == JsonPrimitive(6) || version == JsonPrimitive(7)) require(file.keys.containsAll(
+                    listOf("daily_archives", "persona_cards", "badge_unlocks")))
                 val decoded = when (version) {
-                    JsonPrimitive(5), JsonPrimitive(3) -> json.decodeFromJsonElement<Backup>(file)
+                    JsonPrimitive(7), JsonPrimitive(6), JsonPrimitive(5), JsonPrimitive(3) -> json.decodeFromJsonElement<Backup>(file)
                     JsonPrimitive(4) -> {
                         val old = file.getValue("companion_profile").jsonArray.single().jsonObject
                         require("raw_prompt_backup" !in old)
@@ -198,12 +212,19 @@ data class Backup(
                 putReports(reports)
                 putRules(rules)
                 putSessions(sessions)
+                for (row in archives) db.journal().put(row)
+                for (card in cards) db.journal().saveCard(card)
+                db.journal().award(badges)
+                for (value in health) db.health().put(value.copy(lastCounter = null, counterBoot = null))
+                for (value in healthReceipts) db.health().record(value)
+                Ledger(db).indexLegacyReports()
             }
         }
     }
 
     private fun validate() {
-        require(schemaVersion == 5 && profiles.singleOrNull()?.schemaVersion == 5) {
+        // The portable envelope now includes journal tables. user_profile itself is still v5.
+        require(schemaVersion in 5..7 && profiles.singleOrNull()?.schemaVersion == 5) {
             "备份须包含单个用户，且账本版本与用户版本一致"
         }
         try {
@@ -220,12 +241,34 @@ data class Backup(
                 keys.forEach { require(UUID.fromString(it).toString().equals(it, ignoreCase = true)) }
             }
         preferences?.validate()
+        require(archives.distinctBy { it.date }.size == archives.size)
+        val byReport = reports.associateBy { it.id }
+        for (archive in archives) {
+            archive.validate()
+            val original = byReport.getValue(archive.reportId)
+            require(original.reportType == "daily" && original.periodEnd == archive.date &&
+                original.reportJson == archive.bodyJson)
+        }
+        require(cards.distinctBy { it.id }.size == cards.size)
+        for (card in cards) {
+            require(card.id == fingerprint(card.profileJson))
+            json.decodeFromString<CompanionProfile>(card.profileJson).validate()
+        }
+        require(badges.distinctBy { it.code }.size == badges.size && badges.all { it.code.length in 1..64 })
         companions.single().validate()
         ids(profiles, Profile::id)
         LocalDate.parse(profiles.single().onboardingStartDate)
         val activityIds = ids(activities, Activity::id)
         val batchIds = ids(batches, ParseBatch::id)
         val logIds = ids(logs, EnergyLog::id)
+        require(schemaVersion >= 7 || (health.isEmpty() && healthReceipts.isEmpty()))
+        require(health.distinctBy { it.date }.size == health.size)
+        health.forEach(HealthSnapshot::validate)
+        require(healthReceipts.distinctBy { Triple(it.recordId, it.start, it.end) }.size == healthReceipts.size)
+        for (item in healthReceipts) {
+            item.validate()
+            require(item.logId == null || item.logId in logIds)
+        }
         ids(events, CalibrationEvent::id)
         ids(reports, AiReport::id)
         ids(sessions, AutoSleepSession::id)

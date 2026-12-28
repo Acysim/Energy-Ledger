@@ -16,9 +16,11 @@ data class BackupPreferences(
     @SerialName("use_vector") val useVector: Boolean,
     @SerialName("update_sources") val updateSources: List<String>,
     @SerialName("auto_check") val autoCheck: Boolean,
-    @SerialName("silent_restore") val silentRestore: Boolean
+    @SerialName("silent_restore") val silentRestore: Boolean,
+    val reminders: ReminderPrefs? = null
 ) {
     fun validate() {
+        reminders?.validate()
         require(updateSources.all(::portableSource))
         require(avatarPath == if (avatarJpeg == null) null else AVATAR)
         if (avatarJpeg != null) {

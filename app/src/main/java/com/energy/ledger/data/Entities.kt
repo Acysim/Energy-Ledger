@@ -201,7 +201,8 @@ data class EnergyLog(
     init {
         require(feedbackTier in 1..3 && durationMin > 0 && endedAt > startedAt)
         require(source == "quick_tap" || source == "manual_form" || source == "nl_batch" ||
-            source == "auto_screen_time" || source == "auto_sleep")
+            source == "auto_screen_time" || source == "auto_sleep" ||
+            source == HEALTH_SLEEP || source == HEALTH_EXERCISE)
     }
 }
 

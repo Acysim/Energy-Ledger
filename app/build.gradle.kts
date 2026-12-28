@@ -12,18 +12,17 @@ plugins {
 android {
     namespace = "com.energy.ledger"
     compileSdk = 36
+    buildToolsVersion = "36.0.0"
     defaultConfig {
         applicationId = "com.energy.ledger"
+        resValue("string", "ledger_package", "com.energy.ledger")
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "2.9"
+        versionCode = 15
+        versionName = "3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
-    // Lifecycle 2.9's detector expects a newer KaCallableMemberCall ABI than AGP 8.7.
-    // The app uses StateFlow and has no LiveData. Keep all other release lint checks.
-    lint { disable += "NullSafeMutableLiveData" }
     val localSigning = rootProject.file("keystore.properties")
     if (localSigning.isFile) {
         val keys = Properties().apply { localSigning.inputStream().use { load(it) } }
@@ -45,9 +44,31 @@ android {
     }
     // Keep on-device verification independent of the installed ledger and its data.
     if (providers.gradleProperty("isolatedLedger").isPresent) {
-        buildTypes.getByName("debug") { applicationIdSuffix = ".verification" }
+        buildTypes.getByName("debug") {
+            applicationIdSuffix = ".verification"
+            resValue("string", "ledger_package", "com.energy.ledger.verification")
+        }
     }
-    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    // Fixtures belong only to the two test variants, never to the installable app.
+    sourceSets.getByName("test").java.srcDir("src/sharedTest/java")
+    sourceSets.getByName("androidTest").apply {
+        java.srcDir("src/sharedTest/java")
+        assets.srcDir("$projectDir/schemas")
+    }
+    // Optional host-side Android verification. No device image or test framework is packaged.
+    if (providers.gradleProperty("hostAndroid").isPresent) {
+        sourceSets.getByName("test").apply {
+            java.srcDirs("src/hostTest/java", "src/androidTest/java")
+            resources.srcDir("src/hostTest/resources")
+            resources.srcDir("$projectDir/schemas")
+        }
+        testOptions.unitTests.isIncludeAndroidResources = true
+        tasks.withType<Test>().configureEach {
+            systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            systemProperty("ledger.hostAndroid", "true")
+            maxHeapSize = "2g"
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -70,8 +91,14 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("androidx.datastore:datastore-preferences:1.1.6")
     implementation("androidx.work:work-runtime-ktx:2.10.2")
+    implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    if (providers.gradleProperty("hostAndroid").isPresent) {
+        testImplementation("org.robolectric:robolectric:4.16.1")
+        testImplementation("androidx.test.ext:junit:1.2.1")
+        testImplementation("androidx.compose.ui:ui-test-junit4")
+    }
     testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

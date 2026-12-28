@@ -10,16 +10,21 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
+@org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class MigrationTest {
     /** Use the original exported DDL so a direct v3 upgrade also covers its real defaults. */
     private fun createSchema(db: SQLiteDatabase, version: Int) {
-        val source = InstrumentationRegistry.getInstrumentation().context.assets
-            .open("com.energy.ledger.data.LedgerDatabase/$version.json")
-            .bufferedReader().use { it.readText() }
+        val path = "com.energy.ledger.data.LedgerDatabase/$version.json"
+        val input = if (java.lang.Boolean.getBoolean("ledger.hostAndroid"))
+            requireNotNull(javaClass.classLoader?.getResourceAsStream(path))
+        else InstrumentationRegistry.getInstrumentation().context.assets.open(path)
+        val source = input.bufferedReader().use { it.readText() }
         val schema = JSONObject(source).getJSONObject("database")
         val entities = schema.getJSONArray("entities")
         for (i in 0 until entities.length()) {
@@ -40,13 +45,89 @@ class MigrationTest {
         """, arrayOf(UUID.randomUUID().toString()))
     }
 
+    @Test fun v7UpgradeKeepsTimerBadgePersonaJournalAndReceiptsAfterTwoOpens() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "from-v7-${UUID.randomUUID()}.db"
+        val start = System.currentTimeMillis() - 60_000
+        try {
+            context.openOrCreateDatabase(name, 0, null).use { db ->
+                createSchema(db, 7)
+                db.execSQL("INSERT INTO rest_session VALUES (1,'ongoing',?,20,'pink')", arrayOf(start))
+                db.execSQL("INSERT INTO badge_unlocks VALUES ('full',20)")
+                db.execSQL("INSERT INTO persona_cards VALUES ('saved','{}',18)")
+                db.execSQL("INSERT INTO action_receipts VALUES ('old','旧回执',21)")
+                db.execSQL("""INSERT INTO daily_archives VALUES ('2026-10-12','report','旧版四段','offline','local',
+                    NULL,'{}','old',42,43,'manual')""")
+            }
+            repeat(2) { attempt ->
+                val db = Room.databaseBuilder(context, LedgerDatabase::class.java, name)
+                    .addMigrations(MIGRATION_7_8).build()
+                try {
+                    assertEquals(300, db.dao().profile()?.dayCutoffMinutes)
+                    assertEquals("旧版四段", db.journal().archives().single().bodyJson)
+                    assertEquals("旧回执", db.journal().receipt("old"))
+                    assertEquals("saved", db.journal().cards().single().id)
+                    assertEquals("full", db.journal().badges().single().code)
+                    assertEquals(RestSession(token="ongoing",startedAt=start,minutes=20,sound="pink"), db.journal().rest())
+                    assertEquals(attempt, db.health().snapshots().size)
+                    assertEquals(attempt, db.health().receipts().size)
+                    db.health().put(HealthSnapshot("2026-10-12", HEALTH_CONNECT, start, steps=100, stepSource=HEALTH_CONNECT))
+                    val item = HealthReceipt("test", 0, 60000, "2026-10-12", "跑步", "ignored", 1)
+                    db.health().record(item)
+                    db.health().record(item)
+                    assertEquals(1, db.health().receipts().size)
+                    db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+                } finally { db.close() }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun directV6UpgradeKeepsHistoryProfileAndOriginalDailyTextAcrossReopening() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "migration-${UUID.randomUUID()}.db"
+        val saved = Json.encodeToString(Narrative("旧版原文",Breakdown(listOf("游戏"),"有消耗"),
+            "留些余量",listOf("散步"),"有效样本较少", MEDICAL_NOTE))
+        try {
+            context.openOrCreateDatabase(name,0,null).use { db ->
+                createSchema(db,6)
+                db.execSQL("""INSERT INTO companion_profile VALUES
+                    (1,'小墨','我的搭子','平和','简短','小鱼','每周跑步','提醒休息','[]','手写设定')""")
+                db.execSQL("""INSERT INTO activities VALUES ('act','game','游戏','dual','drain',1,60,
+                    'linear',0.45,0.1,0.45,0,1,5,0,0,0)""")
+                db.execSQL("""INSERT INTO daily_states VALUES ('2026-01-01',100,0,0,NULL,NULL,18,0,82,
+                    'pending',NULL,NULL,'cold_start',123)""")
+                db.execSQL("""INSERT INTO energy_logs VALUES ('log','2026-01-01','act','游戏','drain',2,
+                    0,3600000,60,'quick_tap',NULL,0,100,82,-18,-8.1,-1.8,-8.1,18,'high','旧流水',
+                    0,NULL,10,10,NULL,0,NULL)""")
+                db.execSQL("""INSERT INTO ai_reports VALUES ('first','daily','2026-01-01','2026-01-01',
+                    'hash','{}',?,'local','daily_report_v2.0','历史报告',1,'fallback_rule',1,NULL,99)""",arrayOf(saved))
+            }
+            repeat(2) {
+                val db = Room.databaseBuilder(context,LedgerDatabase::class.java,name).addMigrations(MIGRATION_6_7, MIGRATION_7_8).build()
+                try {
+                    Ledger(db).initialize()
+                    assertEquals("旧流水",db.dao().logs().single().note)
+                    assertEquals(300,db.dao().profile()?.dayCutoffMinutes)
+                    assertEquals("每周跑步",db.dao().companionProfile()?.memory)
+                    assertEquals("手写设定",db.dao().companionProfile()?.rawPromptBackup)
+                    assertEquals(saved,db.dao().reports().single().reportJson)
+                    val archived = db.journal().archives().single()
+                    assertEquals(saved,archived.bodyJson)
+                    assertEquals("legacy",archived.origin)
+                    assertNull(archived.personaJson)
+                    assertEquals(82.0,archived.snapshot().end,0.001)
+                } finally { db.close() }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test fun directV3UpgradeSeedsAnEditableCompanionAndKeepsProfile() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "migration-${UUID.randomUUID()}.db"
         try {
             context.openOrCreateDatabase(name, 0, null).use { createSchema(it, 3) }
             fun open() = Room.databaseBuilder(context, LedgerDatabase::class.java, name)
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
             val edited = CompanionProfile(name = "小星", memory = "练琴", customFallbackLines = listOf("休息", "喝水"))
             val db = open()
             try {
@@ -98,7 +179,7 @@ class MigrationTest {
         try {
             context.openOrCreateDatabase(name, 0, null).use { createVersion2(it, activity, log) }
             val db = Room.databaseBuilder(context, LedgerDatabase::class.java, name)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
             try {
                 val dao = db.dao()
                 val profile = requireNotNull(dao.profile())

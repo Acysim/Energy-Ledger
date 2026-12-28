@@ -205,7 +205,11 @@ fun LogList(today: Boolean, logs: List<EnergyLog>, labels: Map<String, String>,
                         Text(labels[log.packageName] ?: log.activityNameSnapshot, color = Ink, fontSize = 15.sp,
                             fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (log.source.startsWith("auto_")) {
-                            val kind = if (log.source == "auto_screen_time") "屏幕时间" else "睡眠"
+                            val kind = when {
+                                log.source == "auto_screen_time" -> "屏幕时间"
+                                log.source.startsWith("auto_health_") -> "系统健康"
+                                else -> "睡眠"
+                            }
                             val suffix = if (log.isUserOverridden) " · 已修正" else ""
                             Text("自动 · $kind$suffix", Modifier.background(Blue.copy(alpha = .08f),
                                 RoundedCornerShape(6.dp)).padding(5.dp, 1.dp), color = Blue, fontSize = 11.sp)

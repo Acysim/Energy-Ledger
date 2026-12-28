@@ -94,7 +94,10 @@ fun Home(vm: LedgerViewModel, activities: List<Activity>, cutoff: Int, bubble: B
         .sortedBy { it.sleepType != "main_sleep" }
         .firstNotNullOfOrNull { item -> logs.find { it.id == item.linkedLogId }?.let { item to it } }
     val replay by vm.tasks.replay.state.collectAsStateWithLifecycle()
-    Balance(day, logs.size) {
+    val body = rememberBody(vm, date)
+    val liveReadings = body.week.rows.filterNot { it.source == DEMO_HEALTH }
+    Balance(day, logs.size, liveReadings.lastOrNull { it.date == date.toString() },
+        liveReadings.isNotEmpty() && body.week.restingDelta?.let { it in -6..6 } == true) {
         if (today == date && check != null) {
             val (session, row) = check
             SleepCheckPill(session, row, { sheet = row.id }) {
@@ -104,6 +107,25 @@ fun Home(vm: LedgerViewModel, activities: List<Activity>, cutoff: Int, bubble: B
         (replay as? TaskState.Running)?.let { Text(it.progressText, color = Blue, fontSize = 13.sp) }
     }
     if (today == date) {
+        var rest by rememberSaveable { mutableStateOf(false) }
+        var restMinutes by rememberSaveable { mutableIntStateOf(20) }
+        var trial by rememberSaveable { mutableStateOf(false) }
+        val session by remember { vm.ledger.db.journal().watchRest() }.collectAsStateWithLifecycle(null)
+        Row(Modifier.fillMaxWidth().glass(tint = Mint).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(actionHint(day.predictedEndEnergy/day.maxEnergy), Modifier.weight(1f),
+                fontSize = 13.sp, lineHeight = 18.sp, color = Color(0xFF246650))
+            TextButton({ trial = !trial; if (trial) rest = false }) {
+                Text(if (trial) "收起" else "试算", color = Color(0xFF116B91))
+            }
+            if (session == null) TextButton({ restMinutes = 20; rest = !rest; if (rest) trial = false }) {
+                Text(if (rest) "收起" else "回血 ›", color = Color(0xFF087054))
+            }
+        }
+        if (trial) EnergyTrial(vm,day,activities,{ trial = false }, timerActive = session != null) { trial = false; restMinutes = it; rest = true }
+        if (rest || session != null) RestControls(vm.ledger, initialMinutes = restMinutes) { rest = false }
+        // Keep pre-upgrade samples available in history without prompting on the dashboard.
+        if (liveReadings.isNotEmpty() || body.pending.isNotEmpty()) BodyRecap(vm, body)
         val quick by vm.tasks.quick.state.collectAsStateWithLifecycle()
         QuickPad(activities.filter { it.isPinnedQuick }.take(6), add, manage, quick) { vm.tasks.recordQuick(it) }
     }
@@ -114,6 +136,7 @@ fun Home(vm: LedgerViewModel, activities: List<Activity>, cutoff: Int, bubble: B
         HorizontalDivider(thickness = 0.5.dp, color = Border)
         RhythmStrip(vm, date, today == date, rhythm, logs, rules, visits, openSleep)
     }
+    GapFinder(vm,date,cutoff,timeline,visits,activities)
     LogList(today == date, logs, rules.associate { it.packageName to it.appLabel }, onEdit) { vm.remove(it.id) }
     sheet?.let { target ->
         val sleep = if (target == "add") rhythm.sleep else logs.find { it.id == target } ?: return@let
@@ -137,41 +160,9 @@ private fun WarmBanner(vm: LedgerViewModel, today: LocalDate, review: () -> Unit
 }
 
 @Composable
-internal fun Balance(day: DailyState, count: Int, footer: @Composable () -> Unit = {}) {
-    val remaining = day.predictedEndEnergy
-    val pct = (remaining / day.maxEnergy).coerceIn(0.0, 1.0)
-    val color = if (pct < .35) NightPink else Pink
-    val net = day.totalRestore - day.totalDrain
-    Panel(compact = true, glass = true) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text("剩余精力", fontSize = 14.sp, color = Sub)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(number(remaining), fontSize = 39.sp, fontWeight = FontWeight.Bold, color = color)
-                    Text(" / " + number(day.maxEnergy), Modifier.padding(bottom = 5.dp), fontSize = 18.sp, color = Sub)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Text(if (count == 0) "等待第一笔" else if (pct >= .8) "精力充沛" else if (pct >= .35) "节奏平稳" else "需要休息",
-                Modifier.background(Blush, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
-                color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        }
-        Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(CanvasBg)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(pct.toFloat()).clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(Blue, SleepBlue, Pink))))
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            listOf(Triple("消耗", number(day.totalDrain), Pink), Triple("恢复", number(day.totalRestore), Green),
-                Triple("净结余", (if (net > 0) "+" else "") + number(net), Ink)).forEachIndexed { index, (name, value, tint) ->
-                if (index > 0) VerticalDivider(Modifier.height(24.dp), color = Border)
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(name, color = Sub, fontSize = 12.sp)
-                    Text(value, fontSize = 17.sp, color = tint, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        footer()
-    }
+internal fun Balance(day: DailyState, count: Int, health: HealthSnapshot? = null, stable: Boolean = false,
+                     footer: @Composable () -> Unit = {}) {
+    EnergyOverview(day, count, health, stable, footer)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -195,23 +186,8 @@ private fun QuickPad(pins: List<Activity>, add: () -> Unit, manage: (String?) ->
         pins.chunked(3).forEach { group ->
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 group.forEach { a ->
-                    val tint = if (a.defaultPolarity == "drain") Pink else Green
-                    val bg = if (a.defaultPolarity == "drain") Blush else Mint
-                    val active = a.id == selected
-                    val shape = RoundedCornerShape(14.dp)
-                    Column(Modifier.weight(1f).clip(shape).background(bg)
-                        .border(1.dp, if (active) tint else Color.Transparent, shape)
-                        .combinedClickable(onLongClickLabel = "编辑活动", onLongClick = { manage(a.id) },
-                            onClick = { selected = if (active) null else a.id })
-                        .padding(vertical = 5.dp, horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(6.dp).background(tint, CircleShape))
-                            Spacer(Modifier.width(5.dp))
-                            Text(a.name, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Text("${a.defaultDurationMin} 分钟", color = Sub, fontSize = 11.sp)
-                    }
+                    ActivityTile(a,a.id == selected,Modifier.weight(1f),state !is TaskState.Running,
+                        edit = { manage(a.id) }) { selected = if (selected == a.id) null else a.id }
                 }
                 repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -243,7 +219,7 @@ private fun QuickPad(pins: List<Activity>, add: () -> Unit, manage: (String?) ->
 }
 
 @Composable
-private fun DurationControls(minutes: Int, change: (Int) -> Unit) {
+internal fun DurationControls(minutes: Int, change: (Int) -> Unit) {
     var editing by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)) {

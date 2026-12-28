@@ -75,6 +75,7 @@ fun CompanionPanel(vm: LedgerViewModel, onBack: () -> Unit) {
         Text("${saved.name}人设与记忆", Modifier.weight(1f), fontSize = 21.sp,
             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+    PersonaShelf(vm, saved, draft != saved)
     Panel {
         SectionTitle("一键解析设定", if (settings.hasKey) "使用当前模型" else "本地解析")
         PersonaField(description, "粘贴人设或记忆描述", "例如，你叫小星，性格开朗。叫我阿月，记得我最近在准备考试。",

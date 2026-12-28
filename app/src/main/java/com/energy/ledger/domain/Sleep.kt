@@ -12,7 +12,7 @@ data class Rest(
 
 object SleepEngine {
     private const val DAY = 1440
-    private const val MIN_SLEEP = 150 * MINUTE_MS
+    internal const val MIN_SLEEP = 150 * MINUTE_MS
     private const val MIN_ACTIVE = 2 * MINUTE_MS
     private const val MAX_AWAKE = 15 * MINUTE_MS
     private const val MIN_RESLEEP = 45 * MINUTE_MS

@@ -131,8 +131,8 @@ private fun AppTotals(vm: LedgerViewModel, date: LocalDate, rows: List<EnergyLog
         HorizontalDivider(color = Border)
         val pkg = item.packageName
         val label = byPackage[pkg]?.appLabel ?: pkg
-        val icon by produceState<ImageBitmap?>(null, catalog, pkg) {
-            value = catalog.icon(pkg)?.asImageBitmap()
+        val icon by loadedState<ImageBitmap?>(null, catalog, pkg) {
+            catalog.icon(pkg)?.asImageBitmap()
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -153,8 +153,8 @@ private fun AppTotals(vm: LedgerViewModel, date: LocalDate, rows: List<EnergyLog
         }
     } }
     editing?.let { pkg ->
-        val activities by remember(vm) { vm.ledger.catalog.observeAll() }
-            .collectAsStateWithLifecycle(vm.activities.value)
+        val activities = remember(vm) { vm.ledger.catalog.observeAll() }
+            .collectAsStateWithLifecycle(initialValue = null).value ?: return@let
         val defaults = remember(activities) { AppRuleDefaults(activities) }
         val extra = defaults.other.takeIf { other -> activities.none { it.id == other.id } }
         val options = activities.filterNot { it.protectedSleep || it.isArchived } + listOfNotNull(extra)

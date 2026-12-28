@@ -106,85 +106,115 @@ private fun WeekBars(end: LocalDate, days: List<DailyState>, active: Set<String>
 @Composable
 fun Review(vm: LedgerViewModel, profile: Profile, showMascot: Boolean) {
     val today by vm.today.collectAsStateWithLifecycle()
-    val prefs by vm.prefs.collectAsStateWithLifecycle()
-    val companion by vm.companion.collectAsStateWithLifecycle()
-    val person = companion ?: CompanionProfile()
+    val chosen by vm.reviewDate.collectAsStateWithLifecycle()
+    val section by vm.reviewSection.collectAsStateWithLifecycle()
+    val date = chosen?.coerceAtMost(today) ?: today
     val days by remember(vm) { vm.dao.observeDays() }.collectAsStateWithLifecycle(emptyList())
     val logs by remember(vm) { vm.dao.observeLogs() }.collectAsStateWithLifecycle(emptyList())
-    val reports by remember(vm) { vm.dao.observeReports() }.collectAsStateWithLifecycle(emptyList())
-    val dates = remember(logs, today) {
-        logs.map { it.logicalDate }.filter { it <= today.toString() }.toSet()
+    val catalog by vm.activities.collectAsStateWithLifecycle()
+    val sleepIds = remember(catalog) { catalog.mainSleepIds() }
+    val dates = remember(logs, today, sleepIds) { observedDates(logs, today, sleepIds) }
+    val byDay = remember(days) { days.associateBy { it.logicalDate } }
+    fun choose(day: LocalDate) {
+        vm.reviewDate.value = day.takeUnless { it == today }
+        vm.reviewSection.value = 0
     }
-    val day = days.firstOrNull { it.logicalDate == today.toString() } ?: DailyState(today.toString())
-    Bedtime(day, showMascot) { status ->
-        vm.runAction { vm.ledger.calibrate(today, status) }
+    androidx.activity.compose.BackHandler(section >= 3 || chosen != null) {
+        if (section >= 3) vm.reviewSection.value = 0 else choose(today)
     }
-    val stage = EnergyEngine.stage(LocalDate.parse(profile.onboardingStartDate), today, dates.size)
-    val sections = listOf("今日分析", "本周趋势", "月度画像")
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    Choices(sections, tab) { tab = it }
-    val unlocked = when(tab) { 1 -> stage != "cold_start"; 2 -> stage == "mature"; else -> true }
-    val type = listOf("daily", "weekly", "monthly")[tab]
-    val snapshot = remember(type, today, days, logs, profile, unlocked) {
-        if (unlocked) metrics(type, today, profile, days, logs) else null
+    if (section == 5) {
+        val prefs by vm.prefs.collectAsStateWithLifecycle()
+        TextButton({ vm.reviewSection.value = 0 }) { Text("‹  返回每日复盘") }
+        ApiPanel(vm, prefs)
+        return
     }
-    val task = vm.tasks.report(type)
-    // A different report type has its own producer and can finish while this one is displayed.
-    val state by key(type) { task.state.collectAsStateWithLifecycle() }
-    val running = state as? TaskState.Running
-    val completed = (state as? TaskState.Success)?.value
-    Panel {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (showMascot) Mascot(Modifier.size(36.dp))
-            Column {
-                Text(sections[tab], fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                val phase = when(stage) { "cold_start" -> "样本收集期"; "calibrating" -> "模型校准期"; else -> "模型成熟期" }
-                Text("$phase · 有效记录 ${dates.size} 天", color = Sub, fontSize = 12.sp)
+    if (section == 3) {
+        ArchiveBrowser(vm, date, today, byDay, dates, logs, ::choose) { vm.reviewSection.value = 0 }
+        return
+    }
+    if (section == 4 || section == 6) {
+        InsightPage(vm, today, days, logs, focusBody = section == 6) { vm.reviewSection.value = 0 }
+        return
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RouteChip("历史档案",Mark.Archive,BlueInk,Modifier.weight(1f)) { vm.reviewSection.value = 3 }
+        RouteChip("节律与徽章",Mark.Medal,CoralInk,Modifier.weight(1f)) { vm.reviewSection.value = 4 }
+    }
+    BodyRecap(vm, rememberBody(vm, today), review = true)
+    Choices(listOf(if (date == today) "今日分析" else "每日分析",
+        if (date == today) "本周趋势" else "七日趋势", "月度画像"), section) {
+        vm.reviewSection.value = it
+    }
+    if (section == 0) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ choose(date.minusDays(1)) }) { Text("‹ 前一天") }
+            TextButton({ if (date == today) vm.reviewSection.value = 3 else choose(today) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(date.toString(), color = Ink, fontWeight = FontWeight.Bold)
+                    if (date != today) Text("回到今天",color = BlueInk,fontSize = 11.sp,lineHeight = 15.sp)
+                }
+            }
+            TextButton({ choose(date.plusDays(1)) }, enabled = date < today) { Text("后一天 ›") }
+        }
+        if (date == today) {
+            Bedtime(byDay[today.toString()] ?: DailyState(today.toString()), showMascot) { status ->
+                vm.runAction { vm.ledger.calibrate(today, status) }
             }
         }
-        if (state is TaskState.Error) AiErrorCard((state as TaskState.Error).details)
-        if (snapshot == null) {
-            val limit = if (tab == 1) 8 else 30
-            val benefit = if (tab == 1) "近 7 天收支趋势" else "月度画像、睡眠关联和明日负荷建议"
-            Text("启用账本并累计记录满 $limit 天后，可查看$benefit。", fontSize = 14.sp, color = Sub)
-        } else {
-            if (tab == 1) WeekBars(today, days, dates)
-            if (snapshot.samples == 0) {
-                Text("还没有可分析的流水，记一笔再来看看。", color = Sub, fontSize = 14.sp)
+        val rules by vm.rules.collectAsStateWithLifecycle()
+        val channels = remember(logs, date, rules, sleepIds) {
+            energyBreakdown(logs, date, 1, rules.associate { it.packageName to it.appLabel }, sleepIds)
+        }
+        if (date.toString() !in dates && byDay[date.toString()]?.sleepDurationMin != null) {
+            Text("这一天只记了主睡眠，暂不计入结余趋势。", color = Sub, fontSize = 13.sp)
+        }
+        key(date) {
+            DailyEdition(vm, date, profile, days, logs)
+            ChannelCard(channels, "当日")
+        }
+    } else {
+        val stage = EnergyEngine.stage(LocalDate.parse(profile.onboardingStartDate), today, dates.size)
+        val weekly = section == 1
+        val type = if (weekly) "weekly" else "monthly"
+        val end = if (weekly) date else today
+        val reports by remember(vm, type, end) { vm.dao.periodReports(type, end.toString()) }
+            .collectAsStateWithLifecycle(emptyList())
+        val snapshot = remember(type, end, days, logs, profile, stage, sleepIds) {
+            if (weekly || stage == "mature") metrics(type, end, profile, days, logs, allowEarlyWeek = true, sleepIds = sleepIds)
+            else null
+        }
+        val state by key(type) { vm.tasks.report(type).state.collectAsStateWithLifecycle() }
+        val running = state as? TaskState.Running
+        val prefs by vm.prefs.collectAsStateWithLifecycle()
+        Panel(glass = true) {
+            if (weekly) {
+                if (end != today) TextButton({ vm.reviewDate.value = null }) { Text("截至 $end  ·  回到本周") }
+                WeekBars(end, days, dates)
+                Text("缺少活动或仅记主睡眠的日期留空，不计入平均值。", color = Sub, fontSize = 12.sp)
+            } else SectionTitle("月度画像", "有效记录 ${dates.size} 天")
+            if (state is TaskState.Error) AiErrorCard((state as TaskState.Error).details)
+            if (snapshot == null) {
+                Text("记录满 30 天后可看月度关联分析。节律与徽章页可随时查看近期收支。", color = Sub)
+            } else if (snapshot.samples == 0) {
+                Text("还没有可分析的流水，记一笔再来看看。", color = Sub)
             } else {
-                val report = remember(snapshot, reports, person) { snapshot.cachedReport(reports, person) }
+                val report = remember(snapshot, reports) { snapshot.cachedReport(reports, CompanionProfile()) }
                 val narrative = remember(report) { report?.legacyBody() }
-                val daily = remember(report) { report?.dailyBody() }
-                val disclosure = if (type == "daily") "生成时会将当日汇总、人设原文和记忆发送给配置的模型。"
-                    else "生成时会将周期汇总发送给配置的模型。"
-                if (report != null && (narrative != null || daily != null)) {
-                    val source = if (report.generationStatus == "ok") report.modelName else "本地规则"
-                    Text("$source · 已保存", fontSize = 12.sp, color = Blue)
-                    if (report.generationStatus == "fallback_rule") {
-                        val details = completed?.takeIf { it.report.id == report.id }?.details ?: report.fallbackReason
-                        if (details != null) {
-                            if (details == "未配置 API Key") Text(details, color = Sub, fontSize = 13.sp)
-                            else AiErrorCard(details)
-                        }
-                    }
-                    val upgrade = type == "daily" && narrative != null
-                    if (upgrade || report.generationStatus == "fallback_rule" && prefs.hasKey) {
-                        if (prefs.hasKey) Text(disclosure, color = Sub, fontSize = 13.sp)
-                        OutlinedButton(onClick = { vm.tasks.generate(snapshot, retryLocal = true) },
-                            enabled = running == null) {
-                            Text(running?.progressText ?: if (upgrade) "生成四段深度分析" else "使用当前模型重新生成")
-                        }
-                    }
-                    if (daily != null) DailyReportCard(daily, person.name)
-                    else narrative?.let { NarrativeCard(it) }
-                } else {
-                    Text(if (prefs.hasKey) disclosure
-                        else "在本机根据流水生成，离线也可使用。", color = Sub, fontSize = 13.sp)
-                    Button(onClick = { vm.tasks.generate(snapshot) }, enabled = running == null,
-                        modifier = Modifier.fillMaxWidth()) {
-                        Text(running?.progressText ?: "生成" + sections[tab])
+                if (report != null && narrative != null) {
+                    Text(if (report.generationStatus == "ok") report.modelName else "本地规则", color = Blue, fontSize = 12.sp)
+                    report.fallbackReason?.takeIf { prefs.hasKey }?.let { AiErrorCard(it) }
+                    NarrativeCard(narrative)
+                }
+                if (narrative == null || (prefs.hasKey && report?.generationStatus == "fallback_rule")) {
+                    if (prefs.hasKey) Text("生成时会将周期汇总发送给配置的模型。", color = Sub, fontSize = 13.sp)
+                    Button({ vm.tasks.generate(snapshot, retryLocal = true) }, Modifier.fillMaxWidth(),
+                        enabled = running == null) {
+                        Text(running?.progressText ?: if (narrative != null) "使用当前模型重新生成"
+                            else if (weekly) "生成七日趋势" else "生成月度画像")
                     }
                 }
+                if (weekly) WeekShare(vm, snapshot, days, logs, narrative)
             }
         }
     }
@@ -193,7 +223,7 @@ fun Review(vm: LedgerViewModel, profile: Profile, showMascot: Boolean) {
 }
 
 @Composable
-private fun NarrativeCard(body: Narrative) {
+internal fun NarrativeCard(body: Narrative) {
     HorizontalDivider(color = Border)
     Text(cleanReportText(body.headline), fontSize = 18.sp, fontWeight = FontWeight.Bold)
     Text(cleanReportText(body.breakdown.balance), fontSize = 14.sp)

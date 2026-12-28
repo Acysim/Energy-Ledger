@@ -10,16 +10,13 @@
 
 ---
 
-## 直接下载体验
+## Android 3.0
 
-- **安装包下载**：前往右侧 **[Releases](../../releases)** 下载最新 `.apk` 安装包（仅支持 **Android 8.0+**）。
-- **内置云更新与自动备份**：应用支持启动自动检查更新，有新版本时弹窗可选择 **「立即更新」** 或 **「忽略此版本」**；点击更新前会自动备份全量数据至手机下载目录，更新无忧。
-- **10 秒快速预览**：懒得从头录数据？安装后打开 `我的 → 演示与调试工具`，点击 **「填充 3 天演示数据」「模拟导入屏幕记录」「模拟昨晚睡眠」** 即可直接看完整效果。
+[下载安卓正式包](https://github.com/Acysim/Energy-Ledger/releases/download/v3.0/EnergyLedger-v3.0-release.apk) · [更新日志及备用下载](docs/Android-3.0.md) · [iOS 版本](https://github.com/Acysim/Energy-Ledger/releases/tag/v2.9.0)
 
-| 首页曲线与色带 | 2 步三档速记 | 提醒酱人设与记忆 | 4 段式深度复盘 |
-| :---: | :---: | :---: | :---: |
-| ![home](docs/images/01_home.png) | ![quick](docs/images/02_quick.png) | ![companion](docs/images/03_companion.png) | ![review](docs/images/04_review.png) 
----
+| 首页能量舱 | 查流水 | 三维收支 | 休息试算 |
+|---|---|---|---|
+| ![首页](docs/images/3.0/app-home.png) | ![查流水](docs/images/3.0/log-search.png) | ![三维收支](docs/images/3.0/channels.png) | ![试算](docs/images/3.0/trial.png) |
 
 ## 为什么做这个 App？
 

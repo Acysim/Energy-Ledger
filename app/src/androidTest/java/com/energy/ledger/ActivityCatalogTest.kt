@@ -11,6 +11,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 
+@org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class ActivityCatalogTest {
     private lateinit var db: LedgerDatabase
     private lateinit var book: Ledger

@@ -36,12 +36,16 @@ val Sky = Color(0xFFEAF8FE)
 val Green = Color(0xFF00B578)
 val Mint = Color(0xFFE8F8F2)
 val Orange = Color(0xFFFF7A45)
-val Ink = Color(0xFF18191C)
-val Sub = Color(0xFF61666D)
-val Muted = Color(0xFF9499A0)
-val CanvasBg = Color(0xFFF6F7F8)
-val Border = Color(0xFFE7E9EC)
-val CardShape = RoundedCornerShape(16.dp)
+internal val CoralInk = Color(0xFFBC315F)
+internal val BlueInk = Color(0xFF086E98)
+internal val MintInk = Color(0xFF087355)
+val Ink = Color(0xFF202338)
+val Sub = Color(0xFF60677B)
+val Muted = Color(0xFF919AAF)
+val CanvasBg = Color(0xFFF5F6FC)
+val Border = Color(0xFFE6E9F2)
+val CardShape = RoundedCornerShape(20.dp)
+internal val LocalPageScroll = staticCompositionLocalOf<ScrollState?> { null }
 
 private fun TextStyle.digits() = copy(fontFamily = FontFamily.SansSerif, fontFeatureSettings = "tnum")
 private val types = Typography().run {
@@ -58,12 +62,15 @@ fun LedgerTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current.applicationContext
     LaunchedEffect(context) { CompanionAvatar.load(context) }
     MaterialTheme(
-        colorScheme = lightColorScheme(primary = Pink, onPrimary = Color.White, secondary = Blue,
+        colorScheme = lightColorScheme(primary = Color(0xFFD43869), onPrimary = Color.White, secondary = BlueInk,
             primaryContainer = Blush, secondaryContainer = Sky, background = CanvasBg,
             surface = Color.White, onSurface = Ink, onBackground = Ink, onSurfaceVariant = Sub,
-            outline = Muted, outlineVariant = Border, surfaceContainer = Color.White),
-        typography = types, content = content
-    )
+            outline = Color(0xFFB9C2D6), outlineVariant = Border, surfaceContainer = Color.White,
+            onPrimaryContainer = CoralInk, onSecondaryContainer = BlueInk,
+            surfaceContainerHigh = Color.White, surfaceVariant = Sky, surfaceTint = Pink),
+        shapes = Shapes(medium = RoundedCornerShape(15.dp), large = CardShape, extraLarge = RoundedCornerShape(28.dp)),
+        typography = types
+    ) { CompositionLocalProvider(LocalContentColor provides Ink, content = content) }
 }
 
 @Composable
@@ -87,16 +94,7 @@ fun SectionTitle(title: String, hint: String = "") {
 
 @Composable
 fun Choices(items: List<String>, index: Int, onPick: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(CanvasBg, RoundedCornerShape(12.dp)).padding(4.dp)) {
-        items.forEachIndexed { i, label ->
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                .background(if (i == index) Color.White else Color.Transparent)
-                .clickable { onPick(i) }.heightIn(min = 38.dp), contentAlignment = Alignment.Center) {
-                Text(label, color = if (i == index) Pink else Sub, fontSize = 14.sp,
-                    fontWeight = if (i == index) FontWeight.Bold else FontWeight.Normal)
-            }
-        }
-    }
+    Segments(items,index,onPick)
 }
 
 fun number(value: Double): String = String.format(Locale.ROOT, "%.1f", value).removeSuffix(".0")

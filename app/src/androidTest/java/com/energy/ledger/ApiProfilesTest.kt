@@ -26,11 +26,22 @@ import org.junit.Before
 import org.junit.Test
 
 /** Exercise real Android Keystore encryption, but never open the app's preferences file. */
+@org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class ApiProfilesTest {
     private lateinit var file: File
     private lateinit var scope: CoroutineScope
     private lateinit var store: DataStore<StoredValues>
     private lateinit var prefs: Preferences
+    // Robolectric has no AndroidKeyStore service. Exercise the same persistence and migration
+    // contract with an isolated test key source. Instrumented Android still uses the device.
+    private val hostKeys = if (!java.lang.Boolean.getBoolean("ledger.hostAndroid")) null else
+        object : com.energy.ledger.data.KeySource {
+            val keys = mutableMapOf<String, javax.crypto.SecretKey>()
+            override fun load(alias: String) = keys.getOrPut(alias) {
+                javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+            }
+            override fun reset(alias: String) { keys.remove(alias) }
+        }
 
     @Before fun start() {
         val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
@@ -41,7 +52,8 @@ class ApiProfilesTest {
     private fun open() {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         store = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file })
-        prefs = Preferences(store)
+        prefs = if (hostKeys == null) Preferences(store)
+            else Preferences(store, vault = com.energy.ledger.data.CredentialVault(hostKeys))
     }
 
     private suspend fun reopen() {
@@ -138,7 +150,7 @@ class ApiProfilesTest {
         store.edit {
             it[stringPreferencesKey("base")] = old.baseUrl
             it[stringPreferencesKey("model")] = old.model
-            it[stringPreferencesKey("encrypted")] = Vault.encrypt(old.key, old.baseUrl)
+            it[stringPreferencesKey("encrypted")] = Vault.encrypt(old.key, old.baseUrl, hostKeys)
             it[booleanPreferencesKey("bubble")] = false
         }
         reopen()

@@ -19,6 +19,17 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     val ledger = tasks.ledger
     val dao = ledger.dao
     val collector = UsageCollector(app)
+    internal val healthStore = HealthStore(app)
+    internal fun syncBody(force: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            safelyRead { HealthRuntime.sync(getApplication(), ledger, background = false, force = force) }
+        }
+    }
+    internal fun openBody() {
+        reviewDate.value = null
+        reviewSection.value = 6
+        destination.value = 2
+    }
     val rules = dao.observeRules().state(emptyList())
     private val refreshing = MutableStateFlow(false)
     internal val refreshingUsage = refreshing.asStateFlow()
@@ -36,9 +47,34 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     val settings = tasks.settings
+    internal val reminderStore = ReminderStore(app)
+    val reminders = reminderStore.values.stateIn(viewModelScope, SharingStarted.Eagerly, ReminderPrefs())
     internal val apiPanel = ApiPanelState()
     val prefs = settings.values.stateIn(viewModelScope, SharingStarted.Eagerly, Settings(bubble = false))
     val companion = dao.observeCompanion().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    internal val recipe = MutableStateFlow<CompanionProfile?>(null)
+    private var seenRecipe: String? = null
+    fun inspectRecipe(raw: CharSequence?, manual: Boolean = false) {
+        if (raw == null || raw.length > PersonaRecipe.MAX_TEXT || !raw.contains("#ELP1:")) {
+            if (manual) notifyUser("未找到有效的 ELP1 配方码")
+            return
+        }
+        val text = raw.toString()
+        if (!manual && seenRecipe == text) return
+        seenRecipe = text
+        runAction {
+            val card = withContext(Dispatchers.Default) { PersonaRecipe.decode(text) }
+            if (card != null && (manual || card != dao.companionProfile())) recipe.value = card
+            else if (manual && card == null) notifyUser("配方格式有误或内容不完整")
+        }
+    }
+
+    fun usePersona(person: CompanionProfile) = runAction {
+        ledger.switchPersona(person)
+        recipe.value = null
+        notifyUser("已切换为${person.name}，原人设已收藏")
+    }
 
     fun parseCompanion(input: String, current: CompanionProfile) = tasks.parseCompanion(input, current)
 
@@ -87,6 +123,9 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val destination = MutableStateFlow<Int?>(null)
+    val reviewDate = MutableStateFlow<LocalDate?>(null)
+    val reviewSection = MutableStateFlow(0)
     val selected = MutableStateFlow<LocalDate?>(null)
     val date = combine(today, selected) { now, picked -> picked ?: now }.state(today.value)
     val daily = date.flatMapLatest { d -> dao.observeDay(d.toString()).map { it ?: DailyState(d.toString()) } }
@@ -103,14 +142,4 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     fun remove(id: String) {
         if (!tasks.remove(id)) notifyUser("正在重算上一笔，请稍后再试")
     }
-    fun simulateScreen() = simulate(false)
-    fun simulateSleep() = simulate(true)
-
-    private fun simulate(sleep: Boolean) = runAction {
-        val count = ledger.simulateUsage(today.value, sleep)
-        selected.value = null
-        notifyUser(if (count > 0) "已模拟导入 $count 笔，去首页查看" else "无新增记录，已有流水和手动修改均保留")
-    }
-
-    fun demo() = runAction { ledger.demo(today.value); selected.value = null; notifyUser("已添加 3 天演示数据") }
 }

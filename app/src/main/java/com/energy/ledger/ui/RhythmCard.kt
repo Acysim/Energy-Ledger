@@ -37,8 +37,11 @@ private val time = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 internal fun CurveHeader(today: Boolean, sleep: EnergyLog?, open: () -> Unit, refreshing: Boolean, refresh: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(if (today) "今日精力曲线" else "当日精力曲线", Modifier.weight(1f), fontSize = 16.sp,
-            fontWeight = FontWeight.Bold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val heading = if (maxWidth < 103.dp) "精力曲线" else if (today) "今日精力曲线" else "当日精力曲线"
+            Text(heading,fontSize=if (maxWidth < 75.dp) 14.sp else 16.sp,
+                fontWeight=FontWeight.Bold,color=Ink,lineHeight=20.sp)
+        }
         if (today) {
             IconButton(onClick = refresh, enabled = !refreshing, modifier = Modifier.size(34.dp)) {
                 if (refreshing) CircularProgressIndicator(Modifier.size(16.dp), color = Blue, strokeWidth = 2.dp)
@@ -125,7 +128,11 @@ private fun SleepDetails(title: String, row: EnergyLog, session: AutoSleepSessio
         "auto_imported" -> "待核对"
         "user_confirmed" -> "已确认"
         "user_edited" -> "已修改"
-        else -> "手动记录"
+        else -> when {
+            row.isUserOverridden -> "已修改"
+            row.source == "auto_health_sleep" -> "来自系统健康"
+            else -> "手动记录"
+        }
     }
     SectionTitle(title, state)
     Text("睡了约 $duration$difference。", color = Ink, fontSize = 23.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)

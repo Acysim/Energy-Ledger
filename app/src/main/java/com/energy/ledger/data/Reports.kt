@@ -70,13 +70,16 @@ internal fun AiReport.dailyBody() = if (promptVersion == DAILY_PROMPT)
 internal fun AiReport.legacyBody() = if (promptVersion == LEGACY_PROMPT)
     runCatching { Json.decodeFromString<Narrative>(reportJson) }.getOrNull() else null
 
-fun metrics(type: String, today: LocalDate, profile: Profile, days: List<DailyState>, logs: List<EnergyLog>): Metrics {
+fun metrics(type: String, today: LocalDate, profile: Profile, days: List<DailyState>, logs: List<EnergyLog>,
+            activeCount: Int? = null, allowEarlyWeek: Boolean = false, sleepIds: Set<String> = emptySet()): Metrics {
     val start = today.minusDays(when(type) { "daily" -> 0L; "weekly" -> 6L; "monthly" -> 29L; else -> error("未知周期") })
     val valid = logs.filter { !it.isDeleted && it.logicalDate <= today.toString() }
-    val count = valid.map { it.logicalDate }.distinct().size
+    // Keep daily archive hashes stable. Period comparisons need an observation beyond wake-up.
+    val observed = if (type == "daily") null else observedDates(valid, today, sleepIds)
+    val count = activeCount ?: observed?.size ?: valid.map { it.logicalDate }.distinct().size
     val stage = EnergyEngine.stage(LocalDate.parse(profile.onboardingStartDate), today, count)
-    require(type == "daily" || type == "weekly" && stage != "cold_start" || stage == "mature") { "有效天数不足" }
-    val rows = valid.filter { it.logicalDate >= start.toString() }
+    require(type == "daily" || type == "weekly" && (allowEarlyWeek || stage != "cold_start") || stage == "mature") { "有效天数不足" }
+    val rows = valid.filter { it.logicalDate >= start.toString() && (observed == null || it.logicalDate in observed) }
     val active = rows.map { it.logicalDate }.toSet()
     val daily = days.filter { it.logicalDate in active }.sortedBy { it.logicalDate }.map {
         DayMetrics(it.logicalDate, it.totalDrain, it.totalRestore, it.predictedEndEnergy, it.sleepDurationMin)
@@ -131,7 +134,7 @@ fun localNarrative(m: Metrics): Narrative {
     val balance = "消耗 ${compact(sumDrain)}，恢复 ${compact(sumRestore)}。"
     val alert = "$period 共 $count 天、${m.samples} 笔记录。" + when {
         month -> sleepLink(m.days)
-        m.stage == "cold_start" -> "仅汇总今日收支，暂不判断长期规律。"
+        m.stage == "cold_start" -> if (m.type == "weekly") "仅汇总已有记录，不推断长期规律。" else "仅汇总今日收支，暂不判断长期规律。"
         count > 1 -> "有 ${m.days.count { it.end < 35 }} 天结余低于 35。"
         else -> "单日记录只反映当天节奏。"
     }
@@ -186,21 +189,43 @@ val AiReport.fallbackReason: String?
     get() = if (generationStatus == "fallback_rule") confidenceNote.substringAfter(REASON_PREFIX, "").ifBlank { null }
         else null
 
+// Only derived statistics enter the prompt. A note-only edit still invalidates the local edition.
+internal fun Metrics.editionHash(person: CompanionProfile, dataHash: String?) =
+    if (type == "daily" && dataHash != null) fingerprint(reportHash(person) + "\n" + dataHash)
+    else reportHash(person)
+
 suspend fun Ledger.generateReport(
-    m: Metrics, config: ApiConfig, retryLocal: Boolean = false, onFailure: (String) -> Unit = {}
+    m: Metrics, config: ApiConfig, retryLocal: Boolean = false, origin: String = "manual",
+    seal: Boolean = false, onFailure: (String) -> Unit = {}
 ): AiReport = generationLocks.getValue(m.type).withLock {
     val daily = m.type == "daily"
     val person = if (daily) dao.companionProfile() ?: CompanionProfile() else CompanionProfile()
-    val hash = m.reportHash(person)
+    val dataHash = if (daily) dayHash(m.end, dao.logsForDay(m.end)) else null
+    if (daily && origin != "manual") {
+        val prior = db.withTransaction {
+            val previous = db.journal().archive(m.end)
+            if (previous == null || summaryAction(previous, requireNotNull(dataHash), seal) == SummaryAction.GENERATE)
+                return@withTransaction null
+            if (seal && previous.sealedAt == null) sealArchive(previous)
+            dao.reportById(previous.reportId)
+        }
+        if (prior != null) return@withLock prior
+    }
+    val hash = m.editionHash(person, dataHash)
     val cached = dao.reportForHash(hash)
     if (cached != null && !(retryLocal && config.key.isNotBlank() && cached.generationStatus == "fallback_rule") &&
         cached.metricsSnapshotJson == m.json &&
         (if (daily) cached.dailyBody() != null else cached.legacyBody() != null)) {
-        if (cached.isLatest) return@withLock cached
-        // Undo can return to a previously generated snapshot. Make it visible again.
         return@withLock db.withTransaction {
-            dao.clearLatest(m.type, m.start, m.end)
-            cached.copy(isLatest = true).also { dao.putReports(listOf(it)) }
+            if (daily) {
+                require(dayMetrics(LocalDate.parse(m.end)).json == m.json &&
+                    (dao.companionProfile() ?: CompanionProfile()) == person) { "账本或人设已更新，请重新生成" }
+                archive(cached, person, origin, seal, dataHash)
+            }
+            if (cached.isLatest) cached else {
+                dao.clearLatest(m.type, m.start, m.end)
+                cached.copy(isLatest = true).also { dao.putReports(listOf(it)) }
+            }
         }
     }
     val deep = if (daily) localDailyReport(m, person) else null
@@ -223,6 +248,12 @@ suspend fun Ledger.generateReport(
         onFailure(e.aiDetails(config, content))
         null
     }
+    // Failed polishing is non-destructive. The original edition retains its author and creation time.
+    if (daily && retryLocal && generated == null) {
+        val original = db.journal().archive(m.end)
+        if (original != null && original.dataHash == dataHash && original.body() != null)
+            dao.reportById(original.reportId)?.let { return@withLock it }
+    }
     val body = generated?.first ?: localJson
     val reply = generated?.second
     val report = AiReport(reportType = m.type, periodStart = m.start, periodEnd = m.end,
@@ -231,11 +262,13 @@ suspend fun Ledger.generateReport(
         modelName = reply?.model ?: "local", confidenceNote = uncertainty + reason?.let { REASON_PREFIX + it }.orEmpty(),
         generationStatus = if (reply == null) "fallback_rule" else "ok", tokenUsageJson = reply?.usage)
     db.withTransaction {
-        val current = metrics(m.type, LocalDate.parse(m.end), requireNotNull(dao.profile()), dao.days(), dao.logs())
+        val current = if (daily) dayMetrics(LocalDate.parse(m.end))
+            else metrics(m.type, LocalDate.parse(m.end), requireNotNull(dao.profile()), dao.days(), dao.logs(), allowEarlyWeek = true, sleepIds = dao.activities().mainSleepIds())
         val currentPerson = if (daily) dao.companionProfile() ?: CompanionProfile() else person
-        require(current.reportHash(currentPerson) == hash) { "账本或人设已更新，请重新生成" }
+        require(current.editionHash(currentPerson, dataHash) == hash) { "账本或人设已更新，请重新生成" }
         dao.clearLatest(m.type, m.start, m.end)
         dao.putReports(listOf(report))
+        if (daily) archive(report, person, origin, seal, dataHash)
     }
     report
 }

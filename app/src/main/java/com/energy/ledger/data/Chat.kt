@@ -20,7 +20,8 @@ class ApiConfig(
     val unavailableReason: String? = null,
     val revision: Long = 0L,
     val preferNoThinking: Boolean = true,
-    internal val networkUnavailable: () -> Boolean = { false }
+    internal val networkUnavailable: () -> Boolean = { false },
+    internal val callLimitSeconds: Long = 0
 ) {
     fun endpoint(): String {
         require(model.isNotBlank()) { "请填写模型名称" }
@@ -141,7 +142,9 @@ object OpenAiCompatibleClient {
                 if (payload != null) post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             }.build()
         try {
-            return client.newCall(request).execute().use { response ->
+            val call = client.newCall(request)
+            if (config.callLimitSeconds > 0) call.timeout().timeout(config.callLimitSeconds, TimeUnit.SECONDS)
+            return call.execute().use { response ->
                 val raw = if (response.isSuccessful) response.body?.string().orEmpty()
                     else response.peekBody(8192).string()
                 val root = runCatching { Json.parseToJsonElement(raw) }.getOrNull()

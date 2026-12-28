@@ -44,7 +44,8 @@ internal class Recovery(private val app: Application, private val vm: LedgerView
             if (image != null) BackupPreferences.AVATAR else null, image,
             app.getSharedPreferences("companion_avatar", Context.MODE_PRIVATE).getBoolean("use_vector", false),
             sources.lines().map { it.trim() }.filter(BackupPreferences::portableSource),
-            sources.isBlank() || updates.getBoolean("auto_check", false), silent.value)
+            sources.isBlank() || updates.getBoolean("auto_check", false), silent.value,
+            vm.reminderStore.values.first())
         options.validate()
         Backup.capture(vm.ledger.db).copy(preferences = options)
     }
@@ -63,7 +64,10 @@ internal class Recovery(private val app: Application, private val vm: LedgerView
         lock.withLock {
             // An intentional reset must not be undone by silent disaster recovery.
             state.edit().putBoolean("skip_scan", true).commit()
+            vm.healthStore.update { HealthPrefs() }
+            vm.healthStore.viewed(0)
             vm.ledger.clear()
+            JournalRuntime.dataReplaced(app)
             dismiss()
         }
     }
@@ -84,7 +88,7 @@ internal class Recovery(private val app: Application, private val vm: LedgerView
             editor.apply()
             if (!empty || state.getBoolean("skip_scan", false)) return@withContext
             val found = store.newest() ?: return@withContext
-            // The director preview never touches Room, and seeded demo entries count as entries.
+            // The scan may take time. Recheck before offering to restore over an empty ledger.
             if (vm.dao.hasLedgerEntries()) return@withContext
             if (silent.value) restore(found.contents, true) else prompt.value = found
         } catch (e: CancellationException) {
@@ -131,6 +135,7 @@ internal class Recovery(private val app: Application, private val vm: LedgerView
                         vm.settings.showBubble(options.bubble)
                         vm.settings.setPreferNoThinking(options.preferNoThinking)
                         vm.collector.save(options.collection)
+                        options.reminders?.let { saved -> vm.reminderStore.update { saved } }
                         // Do not silently opt in to fetching remote addresses from an imported file.
                         val urls = options.updateSources.joinToString("\n")
                         val trusted = urls.isBlank() || (urls == updates.getString("sources", "") &&
@@ -144,6 +149,7 @@ internal class Recovery(private val app: Application, private val vm: LedgerView
                         message += "，部分本机偏好或头像恢复失败，请检查设置"
                     }
                 }
+                JournalRuntime.dataReplaced(app)
                 if (onlyEmpty) {
                     dismiss()
                     vm.notifyUser(message)

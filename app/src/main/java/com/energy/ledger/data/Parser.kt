@@ -42,7 +42,7 @@ object Parser {
     private val timestamp = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm", Locale.ROOT)
     private val aliases = linkedMapOf(
         "math" to "数学|刷题|高数|做题|脑力",
-        "nap" to "午睡|午休|小睡|打盹|眯了|小憩",
+        "nap" to "午睡|午休|小睡|打盹|眯了|小憩|休息|歇了|休憩",
         "walk" to "散步|走路|遛狗|遛弯",
         "exercise" to "跑步|跑了|慢跑|运动|健身|骑行|打球|游泳|锻炼|瑜伽",
         "game" to "游戏|娱乐|追剧|刷视频|打了.{0,6}局|看电影|玩了",
@@ -73,11 +73,16 @@ object Parser {
         (total + part).toString()
     }
 
-    private val hours = Regex("""(\d{1,4}(?:\.\d+)?)个?(半)?(?:小时|钟头|[hH])(?:半)?""")
-    private val minutes = Regex("""(\d{1,4})(?:分钟|分(?!钟)|min|[mM])""")
+    // Never turn a negative, malformed or overlong duration into a valid suffix.
+    private val hours = Regex("""(?<![\d.+−－-])(\d{1,4}(?:\.\d+)?)个?(半)?(?:小时|钟头|[hH])(?:半)?""")
+    private val minutes = Regex("""(?<![\d.+−－-])(\d{1,4})(?:分钟|分(?!钟)|min|[mM])""")
     private val clock = Regex("""(?<!\d)([01]?\d|2[0-3])(?:[:：]([0-5]\d)|[点时](半|[0-5]?\d分?)?)""")
+    private val invalidDuration = Regex("""(?:[+−－-]\d+(?:\.\d+)?|\d{5,})(?:个?半?小时|钟头|分钟|分|min|[mMhH])|\d+\.\d+(?:分钟|分|min|[mM])""")
+    private val dated = Regex("前天|昨天|昨晚|晚上|夜里|今晚|傍晚|下午|凌晨|早上|清晨|上午|中午|午睡|午休")
     private fun duration(text: String): Int? {
+        if (invalidDuration.containsMatchIn(text)) return null
         val hr = hours.find(text)
+        if (hr?.next() != null) return null
         val hourMinutes = when {
             hr != null -> (hr.groupValues[1].toDouble() * 60).roundToInt() +
                 if ("半" in hr.value) 30 else 0
@@ -85,7 +90,9 @@ object Parser {
             "1刻钟" in text -> 15
             else -> 0
         }
-        val min = minutes.find(text)?.groupValues?.get(1)?.toInt() ?: 0
+        val minuteMatch = minutes.find(text)
+        if (minuteMatch?.next() != null) return null
+        val min = minuteMatch?.groupValues?.get(1)?.toInt() ?: 0
         return (hourMinutes + min).takeIf { it in 1..1440 }
     }
 
@@ -126,12 +133,14 @@ object Parser {
     fun local(raw: String, activities: List<Activity>, now: LocalDateTime, cutoff: Int): List<ParsedItem> {
         val active = activities.filterNot { it.isArchived }
         val byCode = active.associateBy { if (it.code == "main_sleep") "sleep" else it.code }
-        return raw.split(Regex("""[，,。；;、！!\n]+|然后|接着|之后|再去"""))
+        var anchored = false
+        val items = raw.split(Regex("""[，,。；;、！!\n]+|然后|接着|之后|再去"""))
             .map(String::trim).filter(String::isNotEmpty).take(40).map { phrase ->
                 val a = active.filter { !it.isBuiltin && phrase.contains(it.name) }.maxByOrNull { it.name.length }
                     ?: aliases.entries.firstOrNull { it.value.containsMatchIn(phrase) }?.key?.let(byCode::get)
                     ?: active.firstOrNull { phrase.contains(it.name) }
                 val text = numeric(phrase.filterNot { it.isWhitespace() })
+                if (clock.containsMatchIn(text) || dated.containsMatchIn(text)) anchored = true
                 val explicit = duration(clock.replace(text, ""))
                 val d = explicit ?: a?.defaultDurationMin ?: 30
                 val start = startTime(text, now, d, a?.durationCurveType == "sleep_cap")
@@ -154,6 +163,14 @@ object Parser {
                     start.format(timestamp), crosses(start, d, cutoff),
                     if (a == null) 0.0 else if (explicit == null) 0.55 else 0.85)
             }
+        if (anchored || items.size < 2 || items.any { it.confidence < .8 }) return items
+        // An unanchored sequence ends now. Avoid charging every activity for the same minutes.
+        var end = now.atZone(ZoneId.systemDefault())
+        return items.asReversed().map { item ->
+            end = end.minusMinutes(item.minutes.toLong())
+            val start = end.toLocalDateTime()
+            item.copy(start = start.format(timestamp), crosses = crosses(start, item.minutes, cutoff))
+        }.asReversed()
     }
 
     private fun system(activities: List<Activity>, now: LocalDateTime, cutoff: Int): String {

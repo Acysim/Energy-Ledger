@@ -23,6 +23,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -72,7 +74,7 @@ fun ManualForm(
     val initial = if (editing == null) activities.firstOrNull() ?: return
         else activities.find { it.id == editing.activityId } ?: return
     val screen = editing?.source == "auto_screen_time"
-    val automatic = screen || editing?.source == "auto_sleep"
+    val automatic = editing?.source?.startsWith("auto_") == true
     val key = editing?.id
     var selectedId by rememberSaveable(key) { mutableStateOf(initial.id) }
     var polarity by rememberSaveable(key) { mutableStateOf(editing?.polarity ?: initial.defaultPolarity) }
@@ -84,18 +86,18 @@ fun ManualForm(
     }
     var wake by rememberSaveable(key) { mutableStateOf(editing?.endedAt?.localTime() ?: justEnded(0)) }
     var awake by rememberSaveable(key) {
-        mutableStateOf(if (editing == null) 0L else
+        mutableLongStateOf(if (editing == null) 0L else
             ((editing.endedAt - editing.startedAt) / 60_000 - editing.durationMin).coerceAtLeast(0))
     }
     var fixedTime by rememberSaveable(key) { mutableStateOf(editing != null) }
-    var tier by rememberSaveable(key) { mutableStateOf(editing?.feedbackTier ?: 2) }
+    var tier by rememberSaveable(key) { mutableIntStateOf(editing?.feedbackTier ?: 2) }
     var note by rememberSaveable(key) { mutableStateOf(editing?.note.orEmpty()) }
     var adding by rememberSaveable(key) { mutableStateOf(false) }
     var ignoreApp by rememberSaveable(key) { mutableStateOf<Boolean?>(null) }
     val current = activities.find { it.id == selectedId }
     val duration = minutes.toIntOrNull()?.takeIf { it in 1..1440 }
     val focus = LocalFocusManager.current
-    val sleepEdit = editing?.source == "auto_sleep" && editing.activityId == selectedId && current?.protectedSleep == true
+    val sleepEdit = automatic && editing?.activityId == selectedId && current?.protectedSleep == true
     val zone = ZoneId.systemDefault()
     fun elapsed() = ChronoUnit.MINUTES.between(start.atZone(zone), wake.atZone(zone))
     val span = elapsed()
@@ -132,7 +134,11 @@ fun ManualForm(
 
     Panel {
         if (automatic) {
-            Text(if (screen) "自动 · 屏幕时间" else "自动 · 睡眠识别",
+            Text(when {
+                screen -> "自动 · 屏幕时间"
+                editing?.source?.startsWith("auto_health_") == true -> "来自系统健康"
+                else -> "自动 · 睡眠识别"
+            },
                 Modifier.background(Sky, RoundedCornerShape(9.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
                 fontSize = 13.sp, color = Blue)
             if (screen) Text(appLabel ?: editing?.packageName ?: initial.name, fontSize = 17.sp,

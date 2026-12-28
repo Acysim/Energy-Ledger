@@ -10,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +49,13 @@ fun LedgerApp(vm: LedgerViewModel = viewModel()) {
         managing = false
         permissions = false
         collecting = false
+    }
+    val destination by vm.destination.collectAsStateWithLifecycle()
+    LaunchedEffect(destination) {
+        destination?.let {
+            go(it)
+            vm.destination.value = null
+        }
     }
     BackHandler(enabled = managing || tab != 0) {
         when {
@@ -116,19 +125,16 @@ fun LedgerApp(vm: LedgerViewModel = viewModel()) {
                 null -> Unit
             }
         }
-    } else if (startupDone) UpdateDialogs(vm)
+    } else if (startupDone) {
+        val recipe by vm.recipe.collectAsStateWithLifecycle()
+        val card = recipe
+        if (card != null) RecipePreview(card, { vm.recipe.value = null }) { vm.usePersona(card) }
+        else UpdateDialogs(vm)
+    }
     val viewport = rememberGraphicsLayer()
     Scaffold(snackbarHost = { SnackbarHost(host) }, bottomBar = {
         FrostedBar(viewport) {
-        NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp,
-            modifier = Modifier.height(64.dp), windowInsets = WindowInsets(0)) {
-            titles.forEachIndexed { index, title ->
-                NavigationBarItem(selected = tab == index, onClick = { go(index) },
-                    icon = { Icon(icons[index], null) }, label = { Text(title, fontSize = 12.sp) },
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Pink, selectedTextColor = Pink,
-                        unselectedTextColor = Sub, unselectedIconColor = Muted, indicatorColor = Blush))
-            }
-        }
+            LedgerDock(titles, icons, tab, ::go)
         }
     }) { insets ->
         val page = when {
@@ -138,46 +144,59 @@ fun LedgerApp(vm: LedgerViewModel = viewModel()) {
             else -> "tab-$tab"
         }
         pages.SaveableStateProvider(page) {
-            Column(Modifier.fillMaxSize().recordViewport(viewport).ambientCanvas()
-                .padding(top = insets.calculateTopPadding()).imePadding().verticalScroll(rememberScrollState())
-                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = insets.calculateBottomPadding() + 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (tab != 0 && !managing && !permissions && !collecting) Text(if (editing != null) "编辑流水" else titles[tab], fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp, modifier = Modifier.padding(vertical = 6.dp))
-                if (p == null || activities.isEmpty()) CircularProgressIndicator()
-                else if (permissions) PermissionCenter(vm, back = { permissions = false }) {
-                    permissions = false
-                    collecting = true
-                }
-                else if (collecting) {
-                    TextButton(onClick = { collecting = false }) { Text("‹  返回偏好设置") }
-                    CollectionPanel(vm) { permissions = true }
-                }
-                else if (managing) ActivityManager(vm, initialId) { managing = false }
-                else when (tab) {
-                    0 -> Home(vm, activities, cutoff, prefs.bubble, { row ->
-                        if (activities.any { it.id == row.activityId }) {
-                            editing = row
-                            if (!row.source.startsWith("auto_")) tab = 1
-                        }
-                        else vm.notifyUser("该活动已归档，请在活动管理中恢复后编辑")
-                    }, { go(2) }, { mode = 1; go(1) }, ::manage)
-                    1 -> {
-                        if (editing == null) Choices(listOf("一句话批量补录", "标准手动补录"), mode) { mode = it }
-                        if (editing == null && mode == 0) BatchForm(vm, activities, cutoff)
-                        else {
-                            val catalog by remember(vm) { vm.ledger.catalog.observeAll() }
-                                .collectAsStateWithLifecycle(activities)
-                            key(editing?.id) {
-                                ManualForm(catalog, cutoff, editing,
-                                    { vm.record(it, editing?.id) { if (tab == 1) go(0) } },
-                                    { item -> vm.runAction { vm.ledger.saveActivity(item) } }) { go(0) }
+            val scroll = rememberScrollState()
+            val section by vm.reviewSection.collectAsStateWithLifecycle()
+            val picked by vm.reviewDate.collectAsStateWithLifecycle()
+            LaunchedEffect(tab, section, picked, destination) {
+                if (tab == 2 || destination != null) scroll.scrollTo(0)
+            }
+            CompositionLocalProvider(LocalPageScroll provides scroll) {
+                val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val dock = (insets.calculateBottomPadding() - navigation).coerceAtLeast(0.dp)
+                Column(Modifier.fillMaxSize().recordViewport(viewport).ambientCanvas()
+                    .safeDrawingPadding().drawWithContent {
+                        // Clip the scrolled text even on pre-P devices with software rendering.
+                        clipRect { this@drawWithContent.drawContent() }
+                    }.verticalScroll(scroll)
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = dock + 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (tab != 0 && !managing && !permissions && !collecting) Text(if (editing != null) "编辑流水" else titles[tab], fontWeight = FontWeight.Bold,
+                        fontSize = 22.sp, modifier = Modifier.padding(vertical = 6.dp))
+                    if (p == null || activities.isEmpty()) CircularProgressIndicator()
+                    else if (permissions) PermissionCenter(vm, back = { permissions = false }) {
+                        permissions = false
+                        collecting = true
+                    }
+                    else if (collecting) {
+                        CollectionPanel(vm, close = { collecting = false }) { permissions = true }
+                    }
+                    else if (managing) ActivityManager(vm, initialId) { managing = false }
+                    else when (tab) {
+                        0 -> Home(vm, activities, cutoff, prefs.bubble, { row ->
+                            if (activities.any { it.id == row.activityId }) {
+                                editing = row
+                                if (!row.source.startsWith("auto_")) tab = 1
+                            }
+                            else vm.notifyUser("该活动已归档，请在活动管理中恢复后编辑")
+                        }, { vm.reviewDate.value = null; vm.reviewSection.value = 0; go(2) },
+                            { mode = 1; go(1) }, ::manage)
+                        1 -> {
+                            if (editing == null) Choices(listOf("一句话批量补录", "标准手动补录"), mode) { mode = it }
+                            if (editing == null && mode == 0) BatchForm(vm, activities, cutoff)
+                            else {
+                                val catalog by remember(vm) { vm.ledger.catalog.observeAll() }
+                                    .collectAsStateWithLifecycle(activities)
+                                key(editing?.id) {
+                                    ManualForm(catalog, cutoff, editing,
+                                        { vm.record(it, editing?.id) { if (tab == 1) go(0) } },
+                                        { item -> vm.runAction { vm.ledger.saveActivity(item) } }) { go(0) }
+                                }
                             }
                         }
+                        2 -> Review(vm, requireNotNull(p), prefs.bubble)
+                        3 -> Mine(vm, requireNotNull(p), prefs, activities,
+                            openPermissions = { permissions = true }, openCollection = { collecting = true }) { manage(null) }
                     }
-                    2 -> Review(vm, requireNotNull(p), prefs.bubble)
-                    3 -> Mine(vm, requireNotNull(p), prefs, activities,
-                        openPermissions = { permissions = true }, openCollection = { collecting = true }) { manage(null) }
                 }
             }
         }
@@ -222,21 +241,15 @@ fun LedgerApp(vm: LedgerViewModel = viewModel()) {
 }
 
 @Composable
-fun DemoPanel(vm: LedgerViewModel) {
+internal fun ResetLedgerPanel(vm: LedgerViewModel) {
     var clear by remember { mutableStateOf(false) }
-    Panel {
-        SectionTitle("调试 · 演示与重置")
-        var director by rememberSaveable { mutableStateOf(false) }
-        OutlinedButton(onClick = { director = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("宣传片导演模式")
-        }
-        if (director) DirectorPreview { director = false }
-        Text("演示包含 01:15 熬夜和跨日主睡眠，会计入模型样本。", color = Sub, fontSize = 13.sp)
-        OutlinedButton(onClick = { vm.demo() }, modifier = Modifier.fillMaxWidth()) { Text("填充 3 天演示数据") }
-        TextButton(onClick = { clear = true }) { Text("清空数据", color = Orange) }
+    Panel(compact = true, glass = true) {
+        SectionTitle("重置账本")
+        Text("清空后无法撤销。建议先导出完整的 JSON 备份。", color = Sub, fontSize = 13.sp)
+        TextButton(onClick = { clear = true }) { Text("清空本地账本", color = Orange) }
     }
     if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("清空本地账本？") },
-        text = { Text("所有流水、自定义活动、模型学习记录和报告都将被删除。请先备份。") },
+        text = { Text("将删除本机流水、复盘、人设、徽章、自定义活动、模型学习记录与健康快照。系统健康连接中的原始记录和已导出的备份会保留。") },
         confirmButton = { TextButton(onClick = {
             clear = false
             vm.runAction { vm.recovery.clearLedger(); vm.selected.value = null; vm.notifyUser("账本已重置") }

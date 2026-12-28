@@ -86,6 +86,7 @@ internal object CompanionAvatar {
             check(preferences(context).edit().putBoolean("use_vector", vector).commit())
         }
         load(context)
+        com.energy.ledger.data.JournalRuntime.changed()
     }
 
     suspend fun load(context: Context) = withContext(Dispatchers.IO) {
@@ -108,6 +109,7 @@ internal object CompanionAvatar {
             check(!file.baseFile.exists())
             current.value = null
         }
+        com.energy.ledger.data.JournalRuntime.changed()
     }
 
     suspend fun save(context: Context, source: Bitmap, crop: Rect) = withContext(Dispatchers.IO) {
@@ -128,6 +130,7 @@ internal object CompanionAvatar {
             }
             current.value = result.asImageBitmap()
         }
+        com.energy.ledger.data.JournalRuntime.changed()
     }
 }
 

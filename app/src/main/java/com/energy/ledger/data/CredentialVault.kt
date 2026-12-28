@@ -94,7 +94,8 @@ private fun open(secret: SecretKey, value: String, binding: String): String {
 
 // Preserve the v2 wire format for migration fixtures. New writes always use an isolated alias.
 internal object Vault {
-    fun encrypt(value: String, endpoint: String) = seal(AndroidKeys.load(LEGACY_ALIAS), value, endpoint)
+    fun encrypt(value: String, endpoint: String, fixture: KeySource? = null) =
+        seal((fixture ?: AndroidKeys).load(LEGACY_ALIAS), value, endpoint)
 }
 
 private fun Exception.recoverable(): Boolean {
