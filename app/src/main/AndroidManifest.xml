@@ -72,6 +72,18 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_console"/>
         </receiver>
+        <service android:name=".data.BrowserContextService" android:label="@string/presence_site_name"
+            android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/browser_context_service"/>
+        </service>
+        <service android:name=".data.MediaPresenceService" android:label="@string/presence_music_name"
+            android:exported="false" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+            <meta-data android:name="android.service.notification.default_filter_types" android:value=""/>
+            <meta-data android:name="android.service.notification.disabled_filter_types"
+                android:value="ongoing|conversations|alerting|silent"/>
+        </service>
         <service android:name=".data.RestAudioService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
         <service android:name=".QuickTile" android:icon="@drawable/ic_energy_notice"
             android:label="@string/tile_name" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"

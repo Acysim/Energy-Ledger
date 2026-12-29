@@ -19,6 +19,9 @@ import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.*
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.metadata.DataOrigin
+import androidx.health.connect.client.records.metadata.Device
+import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.*
 import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Duration
@@ -40,6 +43,21 @@ internal val Metric.recordType: KClass<out Record> get() = when (this) {
 internal val Metric.permission get() = HealthPermission.getReadPermission(recordType)
 internal const val BACKGROUND_READ = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
+private val wearableApps = setOf(
+    "com.mi.health", "com.xiaomi.wearable", "com.huawei.health", "com.huami.watch.hmwatchmanager",
+    "com.zepp.z", "com.sec.android.app.shealth", "com.heytap.health", "com.vivo.health",
+    "com.garmin.android.apps.connectmobile", "com.yf.smart.coros", "com.fitbit.FitbitMobile"
+)
+
+internal fun healthOrigin(type: Int?, app: String): HealthOriginTier = when (type) {
+    Device.TYPE_WATCH, Device.TYPE_FITNESS_BAND, Device.TYPE_RING -> HealthOriginTier.WATCH
+    Device.TYPE_PHONE -> HealthOriginTier.PHONE
+    null, Device.TYPE_UNKNOWN -> if (app in wearableApps) HealthOriginTier.WEARABLE_APP else HealthOriginTier.OTHER
+    else -> HealthOriginTier.OTHER
+}
+
+private val Metadata.tier get() = healthOrigin(device?.type, dataOrigin.packageName)
+
 internal fun SleepSessionRecord.night(): HealthNight {
     fun minutes(vararg types: Int): Int? {
         if (stages.none { it.stage in types }) return null
@@ -51,7 +69,8 @@ internal fun SleepSessionRecord.night(): HealthNight {
     return HealthNight(metadata.id, startTime.toEpochMilli(), endTime.toEpochMilli(),
         minutes(SleepSessionRecord.STAGE_TYPE_DEEP), minutes(SleepSessionRecord.STAGE_TYPE_LIGHT),
         minutes(SleepSessionRecord.STAGE_TYPE_REM), minutes(SleepSessionRecord.STAGE_TYPE_AWAKE,
-            SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED, SleepSessionRecord.STAGE_TYPE_OUT_OF_BED))
+            SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED, SleepSessionRecord.STAGE_TYPE_OUT_OF_BED),
+        priority = metadata.tier.priority)
 }
 
 internal fun ExerciseSessionRecord.workout(): Workout {
@@ -130,36 +149,66 @@ internal class SystemHealth(context: Context) : HealthDataSource {
         val measures = mutableMapOf<LocalDate, Measures>()
         val from = Instant.ofEpochMilli(window.since)
         val until = Instant.ofEpochMilli(window.now)
-        suspend fun <T : Record> records(type: KClass<T>, start: Instant = from): List<T> {
-            val list = mutableListOf<T>()
+        suspend fun <T : Record> records(type: KClass<T>, start: Instant = from, consume: (T) -> Unit) {
             val visited = hashSetOf<String>()
             var page: String? = null
             do {
                 val next = client.readRecords(ReadRecordsRequest(type, TimeRangeFilter.between(start, until), pageToken = page))
-                list.addAll(next.records)
+                next.records.forEach(consume)
                 next.pageToken?.let { check(visited.add(it)) }
                 page = next.pageToken
             } while (page != null)
-            return list
         }
-        // One extra night is required at the leading edge of the window, even for a midnight cutoff.
-        val nights = if (Metric.SLEEP in requested) safelyRead {
-            records(SleepSessionRecord::class, from.minusSeconds(86400)).map { it.night() }
-                .also { completed += Metric.SLEEP }
-        }.orEmpty() else emptyList()
-        val workouts = if (Metric.EXERCISE in requested) safelyRead {
-            records(ExerciseSessionRecord::class).map { it.workout() }.also { completed += Metric.EXERCISE }
-        }.orEmpty() else emptyList()
+        val nights = mutableListOf<HealthNight>()
+        val priority = mutableMapOf<Workout, Int>()
+        // Include records spanning the first logical boundary.
+        val leading = from.minusSeconds(86400)
+        if (Metric.SLEEP in requested) safelyRead {
+            records(SleepSessionRecord::class, leading) { nights += it.night() }
+            completed += Metric.SLEEP
+        }
+        if (Metric.EXERCISE in requested) safelyRead {
+            records(ExerciseSessionRecord::class) { record ->
+                val workout = record.workout()
+                priority[workout] = maxOf(priority[workout] ?: Int.MIN_VALUE, record.metadata.tier.priority)
+            }
+            completed += Metric.EXERCISE
+        }
         if (Metric.HRV in requested) safelyRead {
-            val samples = records(HeartRateVariabilityRmssdRecord::class).groupBy { window.day(it.time.toEpochMilli()) }
-            samples.forEach { (date, day) -> measures[date] = Measures(hrv = day.map { it.heartRateVariabilityMillis }.average()) }
+            val samples = WindowOrigins(window)
+            records(HeartRateVariabilityRmssdRecord::class) {
+                samples.point(it.time.toEpochMilli(), it.metadata.dataOrigin.packageName, it.metadata.tier,
+                    it.heartRateVariabilityMillis)
+            }
+            for ((date, value) in samples.hrv()) measures[date] = Measures(hrv = value)
             completed += Metric.HRV
         }
-        // Aggregate, rather than summing per-device steps. A phone and a watch often cover the same walk.
+        suspend fun selectOrigins(metric: Metric): Map<LocalDate, PreferredHealthOrigin> {
+            if (!window.watchFirst) return emptyMap()
+            val values = WindowOrigins(window)
+            when (metric) {
+                Metric.STEPS -> records(StepsRecord::class, leading) {
+                    values.steps(it.startTime.toEpochMilli(), it.endTime.toEpochMilli(),
+                        it.metadata.dataOrigin.packageName, it.metadata.tier, it.count)
+                }
+                Metric.HEART -> records(HeartRateRecord::class, leading) { record ->
+                    val app = record.metadata.dataOrigin.packageName
+                    val tier = record.metadata.tier
+                    for (sample in record.samples) values.point(sample.time.toEpochMilli(), app, tier,
+                        sample.beatsPerMinute.toDouble())
+                }
+                Metric.RESTING -> records(RestingHeartRateRecord::class) {
+                    values.point(it.time.toEpochMilli(), it.metadata.dataOrigin.packageName, it.metadata.tier,
+                        it.beatsPerMinute.toDouble())
+                }
+                else -> error("不支持的聚合指标")
+            }
+            return values.preferred(steps = metric == Metric.STEPS)
+        }
         val daily = mapOf<Metric, AggregateMetric<Long>>(Metric.STEPS to StepsRecord.COUNT_TOTAL,
             Metric.HEART to HeartRateRecord.BPM_AVG, Metric.RESTING to RestingHeartRateRecord.BPM_AVG)
         for ((metric, aggregate) in daily) if (metric in requested) safelyRead {
-            for ((date, value) in client.dailyValues(window, aggregate)) {
+            for ((date, value) in client.dailyValues(window, aggregate, selectOrigins(metric))) {
                 val m = measures[date] ?: Measures()
                 measures[date] = when (metric) {
                     Metric.STEPS -> m.copy(steps = value)
@@ -170,14 +219,16 @@ internal class SystemHealth(context: Context) : HealthDataSource {
             completed += metric
         }
         val partial = completed != requested
-        return HealthBatch(completed, nights, workouts, measures, cursor.takeUnless { partial }, partial)
+        return HealthBatch(completed, nights.takeIf { Metric.SLEEP in completed }.orEmpty(),
+            priority.keys.toList().takeIf { Metric.EXERCISE in completed }.orEmpty(), measures,
+            cursor.takeUnless { partial }, partial, priority.takeIf { Metric.EXERCISE in completed }.orEmpty())
     }
 
     private suspend fun HealthConnectClient.dailyValues(
-        window: HealthWindow, metric: AggregateMetric<Long>
+        window: HealthWindow, metric: AggregateMetric<Long>, preferred: Map<LocalDate, PreferredHealthOrigin>
     ): Map<LocalDate, Long> {
         val boundaries = (window.dates + window.today.plusDays(1)).map { window.boundary(it) }
-        if (boundaries.zipWithNext().all { (a, b) -> b - a == 86_400_000L }) {
+        if (preferred.isEmpty() && boundaries.zipWithNext().all { (a, b) -> b - a == 86_400_000L }) {
             val filter = TimeRangeFilter.between(Instant.ofEpochMilli(window.since), Instant.ofEpochMilli(window.now))
             val request = AggregateGroupByDurationRequest(setOf(metric), filter, Duration.ofDays(1))
             val groups = safelyRead { aggregateGroupByDuration(request) }
@@ -191,7 +242,10 @@ internal class SystemHealth(context: Context) : HealthDataSource {
             val end = minOf(window.now, boundaries[i + 1])
             if (end <= boundaries[i]) continue
             val filter = TimeRangeFilter.between(Instant.ofEpochMilli(boundaries[i]), Instant.ofEpochMilli(end))
-            aggregate(AggregateRequest(setOf(metric), filter))[metric]?.let { totals[day] = it }
+            val choice = preferred[day]
+            val origins = choice?.app?.takeIf { it.isNotBlank() }?.let { setOf(DataOrigin(it)) }.orEmpty()
+            val value = aggregate(AggregateRequest(setOf(metric), filter, dataOriginFilter = origins))[metric]
+            (choice?.resolve(value) ?: value)?.let { totals[day] = it }
         }
         return totals
     }

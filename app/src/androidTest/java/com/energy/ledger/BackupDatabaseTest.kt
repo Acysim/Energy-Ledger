@@ -4,6 +4,9 @@ import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.energy.ledger.data.CompanionProfile
 import com.energy.ledger.data.Backup
+import com.energy.ledger.data.capture
+import com.energy.ledger.data.restore
+import com.energy.ledger.data.restoreAndReplay
 import com.energy.ledger.data.AutoSleepSession
 import com.energy.ledger.data.Ledger
 import com.energy.ledger.data.LedgerDatabase

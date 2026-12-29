@@ -66,7 +66,7 @@ internal class Recovery(private val app: Application, private val vm: LedgerView
             state.edit().putBoolean("skip_scan", true).commit()
             vm.healthStore.update { HealthPrefs() }
             vm.healthStore.viewed(0)
-            vm.ledger.clear()
+            vm.phoneSync.replaceLedger { vm.ledger.clear() }
             JournalRuntime.dataReplaced(app)
             dismiss()
         }
@@ -125,7 +125,7 @@ internal class Recovery(private val app: Application, private val vm: LedgerView
             try {
                 val options = backup.preferences
                 val jpg = options?.avatarJpeg?.let(CompanionAvatar::checkJpeg)
-                backup.restoreAndReplay(vm.ledger, onlyEmpty)
+                vm.phoneSync.replaceLedger { backup.restoreAndReplay(vm.ledger, onlyEmpty) }
                 vm.selected.value = null
                 state.edit().putBoolean("skip_scan", true).apply()
                 var message = "已恢复账本并重算精力"

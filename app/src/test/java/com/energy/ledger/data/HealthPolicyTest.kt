@@ -1,6 +1,11 @@
 package com.energy.ledger.data
 
+import androidx.health.connect.client.records.metadata.Device
+import com.energy.ledger.sync.newDesktopBook
 import com.energy.ledger.ui.energyWord
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
+import java.io.ByteArrayOutputStream
 import com.energy.ledger.ui.dialInk
 import java.time.LocalDate
 import java.time.ZoneId
@@ -166,5 +171,103 @@ class HealthPolicyTest {
         assertNotEquals(dialInk(.2999f), dialInk(.30f))
         assertNotEquals(dialInk(.6999f), dialInk(.70f))
         assertEquals(dialInk(.99f), dialInk(.70f))
+    }
+
+    @Test fun explicitDeviceWinsAndUnknownWearableAppsAreRecognized() {
+        for (type in listOf(Device.TYPE_WATCH, Device.TYPE_RING, Device.TYPE_FITNESS_BAND))
+            assertEquals(HealthOriginTier.WATCH, healthOrigin(type, "unlisted"))
+        val supported = listOf("com.mi.health", "com.xiaomi.wearable", "com.huawei.health",
+            "com.huami.watch.hmwatchmanager", "com.zepp.z", "com.sec.android.app.shealth",
+            "com.heytap.health", "com.vivo.health", "com.garmin.android.apps.connectmobile",
+            "com.yf.smart.coros", "com.fitbit.FitbitMobile")
+        supported.forEach {
+            assertEquals(HealthOriginTier.WEARABLE_APP, healthOrigin(Device.TYPE_UNKNOWN, it))
+            assertTrue(healthOrigin(null, it).isWatchPreferred)
+            assertEquals(HealthOriginTier.PHONE, healthOrigin(Device.TYPE_PHONE, it))
+            assertEquals(HealthOriginTier.OTHER, healthOrigin(Device.TYPE_SCALE, it))
+        }
+        assertFalse(healthOrigin(null, "com.mi.health.other").isWatchPreferred)
+    }
+
+    @Test fun onlyOnePrimaryWearableEvenWithMirrorsAndPhoneFromSamePackage() {
+        val origins = WindowOrigins(window)
+        origins.steps(at(7), at(8), "primary", HealthOriginTier.WATCH, 2000)
+        origins.steps(at(7), at(8), "primary", HealthOriginTier.PHONE, 2000)
+        origins.steps(at(7), at(8), "mirror", HealthOriginTier.WEARABLE_APP, 4500)
+        val selection = origins.preferred(true).getValue(day)
+        assertEquals("primary", selection.app)
+        assertTrue(selection.mixed)
+        assertEquals(2000L, selection.resolve(4000L))
+        assertEquals(2000L, selection.resolve(null))
+    }
+
+    @Test fun phoneOnlyAndSeparateLogicalDaysFallBackIndependently() {
+        val samples = WindowOrigins(window)
+        samples.steps(at(1), at(2), "band", HealthOriginTier.WATCH, 2000)
+        samples.steps(at(8), at(9), "phone", HealthOriginTier.PHONE, 3500)
+        val picked = samples.preferred(true)
+        assertEquals(setOf(day.minusDays(1)), picked.keys)
+        val phoneOnlyTotal = 3500L
+        assertEquals(3500L, picked[day]?.resolve(phoneOnlyTotal) ?: phoneOnlyTotal)
+        val straddling = WindowOrigins(window)
+        straddling.steps(at(3, 30), at(4, 30), "ring", HealthOriginTier.WATCH, 300)
+        val split = straddling.preferred(true)
+        assertEquals(150L, split.getValue(day).resolve(null))
+        assertEquals(150L, split.getValue(day.minusDays(1)).resolve(null))
+    }
+
+    @Test fun wearablePulseAveragesExcludePhoneAndCanBeSwitchedOff() {
+        val data = DailyOrigins()
+        data.add("watch", HealthOriginTier.WATCH, 54.0)
+        data.add("watch", HealthOriginTier.WATCH, 66.0)
+        data.add("watch", HealthOriginTier.PHONE, 120.0)
+        assertEquals(60L, data.preferred(false)!!.resolve(80L))
+        assertEquals(60.0, data.hrv(true))
+        assertEquals(80.0, data.hrv(false))
+    }
+
+    @Test fun sevenHourWatchNightBeatsLongerPhoneNightAndStagingBreaksTies() {
+        val watch = HealthNight("watch", day.atStartOfDay().epoch(zone), at(7), deep = 70,
+            priority = HealthOriginTier.WATCH.priority)
+        val mobile = HealthNight("phone", day.minusDays(1).atTime(22, 30).epoch(zone), at(7),
+            priority = HealthOriginTier.PHONE.priority)
+        val data = HealthBatch(nights = listOf(mobile, watch))
+        assertEquals(420, data.mainNights(window).getValue(day).minutes)
+        assertEquals(510, data.mainNights(window.copy(watchFirst = false)).getValue(day).minutes)
+        val sameTier = mobile.copy(priority = watch.priority)
+        assertEquals(watch, data.copy(nights = listOf(sameTier, watch)).mainNights(window)[day])
+        assertEquals(420, data.copy(nights = listOf(mobile, watch.copy(deep = null))).mainNights(window)[day]?.minutes)
+    }
+
+    @Test fun nearDuplicateWorkoutsPreferWatchButKeepUnrelatedPhoneActivities() {
+        val watch = Workout("a", at(18), at(18, 30), "跑步")
+        val phone = Workout("b", at(18, 1), at(18, 29), "跑步")
+        val separate = Workout("c", at(12), at(12, 20), "步行")
+        val batch = HealthBatch(exercises = listOf(phone, separate, watch),
+            exercisePriorities = mapOf(watch to 2, phone to -1))
+        assertEquals(listOf(separate, watch), batch.exercisesByDay(window)[day])
+        assertEquals(3, batch.exercisesByDay(window.copy(watchFirst = false)).getValue(day).size)
+        assertTrue(sameWorkout(watch, phone.copy(start = at(18,25), end = at(18,55))))
+        assertTrue(sameWorkout(watch, phone.copy(start = at(18,29), end = at(18,31))))
+        assertFalse(sameWorkout(watch, phone.copy(start = at(18,26), end = at(18,55))))
+    }
+
+    @Test fun oldPrefsAndStrictBackupContainNoOriginOrDeviceDetails() {
+        val old = Json.decodeFromString<HealthPrefs>("""{"connect":true,"days":14}""")
+        assertTrue(old.watchFirst && old.connect)
+        assertEquals(14, old.days)
+        assertFalse(Json.decodeFromString<HealthPrefs>(Json.encodeToString(old.copy(watchFirst=false))).watchFirst)
+        val source = WindowOrigins(window)
+        source.steps(at(7), at(8), "com.mi.health", healthOrigin(null, "com.mi.health"), 2000)
+        val snapshot = HealthSnapshot(day.toString(), HEALTH_CONNECT, now,
+            steps = source.preferred(true).getValue(day).resolve(2000), stepSource = HEALTH_CONNECT,
+            exerciseJson = Json.encodeToString(listOf(Workout("exercise", at(7), at(8), "步行"))))
+        val book = newDesktopBook(now).copy(health = listOf(snapshot))
+        val bytes = ByteArrayOutputStream().apply { book.write(this) }.toByteArray()
+        val saved = bytes.toString(Charsets.UTF_8)
+        assertEquals(book, Backup.read(bytes.inputStream()))
+        assertEquals(7, book.schemaVersion)
+        listOf("com.mi.health", "deviceType", "deviceModel", "dataOrigin", "priority", "watchFirst")
+            .forEach { assertFalse(saved.contains(it)) }
     }
 }

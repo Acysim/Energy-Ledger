@@ -1,0 +1,5 @@
+<resources>
+    <string name="presence_site_name">精力账本 · 网页识别</string>
+    <string name="presence_site_description">仅在你开启网页识别后匹配受支持浏览器的站点，在本机计算使用时间。只记录已配置的域名键和时间，不保存网址、搜索词或页面内容。不执行点击或手势。</string>
+    <string name="presence_music_name">精力账本 · 听歌识别</string>
+</resources>

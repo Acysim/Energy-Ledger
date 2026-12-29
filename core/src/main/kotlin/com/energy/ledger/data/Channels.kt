@@ -7,29 +7,29 @@ private val builtinSleep = setOf("sleep", "main_sleep").mapTo(hashSetOf()) {
     UUID.nameUUIDFromBytes("energy-ledger:$it".toByteArray()).toString()
 }
 
-internal fun List<Activity>.mainSleepIds() = filter { it.durationCurveType == "sleep_cap" }.mapTo(hashSetOf()) { it.id }
+fun List<Activity>.mainSleepIds() = filter { it.durationCurveType == "sleep_cap" }.mapTo(hashSetOf()) { it.id }
 
 // A nap can come from auto_sleep as well. The source alone doesn't identify a main sleep.
-internal fun EnergyLog.isMainSleep(ids: Set<String>) =
+fun EnergyLog.isMainSleep(ids: Set<String>) =
     source == HEALTH_SLEEP || activityId in ids || activityId in builtinSleep ||
         (source == "auto_sleep" && externalRefKey?.endsWith(":main") == true) ||
         (ids.isEmpty() && activityNameSnapshot == "主睡眠" && deltaEnergy == 0.0)
 
-internal fun observedDates(logs: List<EnergyLog>, end: LocalDate, sleepIds: Set<String> = emptySet()): Set<String> {
+fun observedDates(logs: List<EnergyLog>, end: LocalDate, sleepIds: Set<String> = emptySet()): Set<String> {
     val last = end.toString()
     return logs.asSequence().filter { !it.isDeleted && it.logicalDate <= last && !it.isMainSleep(sleepIds) }
         .map { it.logicalDate }.toSet()
 }
 
-internal data class Contribution(val label: String, val amount: Double)
-internal data class ChannelBalance(
+data class Contribution(val label: String, val amount: Double)
+data class ChannelBalance(
     val name: String, val drain: Double, val restored: Double,
     val largestCost: Contribution?, val largestGain: Contribution?
 ) {
     val net get() = restored - drain
 }
 
-internal data class ChannelReport(val channels: List<ChannelBalance>, val entries: Int, val days: Int)
+data class ChannelReport(val channels: List<ChannelBalance>, val entries: Int, val days: Int)
 
 private class Totals {
     private val points = linkedMapOf<String, Double>()
@@ -48,7 +48,7 @@ private class Totals {
 }
 
 /** Use the actual, cap-limited deltas stored during replay, never today's activity weights. */
-internal fun energyBreakdown(
+fun energyBreakdown(
     logs: List<EnergyLog>, end: LocalDate, length: Int, labels: Map<String, String> = emptyMap(),
     sleepIds: Set<String> = emptySet(), now: Long = System.currentTimeMillis()
 ): ChannelReport {

@@ -10,9 +10,13 @@
 
 ---
 
-## Android 3.0
+## Android 3.1
 
-[下载安卓正式包](https://github.com/Acysim/Energy-Ledger/releases/download/v3.0/EnergyLedger-v3.0-release.apk) · [更新日志及备用下载](docs/Android-3.0.md) · [iOS 版本](https://github.com/Acysim/Energy-Ledger/releases/tag/v2.9.0)
+**[下载安卓正式版](https://github.com/Acysim/Energy-Ledger/releases/download/v3.1/EnergyLedger-v3.1-release.apk)** · [蓝奏云备用下载](https://wwbit.lanzoul.com/ivnyk4l62xah)（提取码 `6zsz`） · [3.1 更新日志](docs/Android-3.1.md) · [安卓源码](https://github.com/Acysim/Energy-Ledger/tree/v3.1) · [iOS 版本](https://github.com/Acysim/Energy-Ledger/releases/tag/v2.9.0)
+
+支持 Android 8.0 及以上。新用户可以跟着六步高亮学记账，老用户在「我的 → 使用教程与功能指南」随时重看。手表和手机同时计步时优先用手表。网页与听歌识别按需开启，游戏时后台音乐默认不重复记账。
+
+已安装安卓正式版的用户可在「我的 → 关于与云更新」检查更新，建议先导出 JSON 备份再覆盖安装。
 
 | 首页能量舱 | 查流水 | 三维收支 | 休息试算 |
 |---|---|---|---|

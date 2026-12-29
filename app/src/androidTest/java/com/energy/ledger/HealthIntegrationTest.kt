@@ -318,4 +318,76 @@ class HealthIntegrationTest {
             assertEquals(label, source.workout().type)
         }
     }
+
+    @Test fun delayedWatchReplacesPhoneOnceButNotAnIgnoredOrCorrectedWorkout() = runBlocking {
+        val run = Workout("run-1", day.atTime(18,0).epoch(), day.atTime(18,30).epoch(), "跑步")
+        val mobile = Workout("run-2", day.atTime(18,1).epoch(), day.atTime(18,29).epoch(), "跑步")
+        val one = HealthBatch(setOf(Metric.EXERCISE), exercises = listOf(mobile),
+            exercisePriorities = mapOf(mobile to HealthOriginTier.PHONE.priority))
+        val both = one.copy(exercises = listOf(mobile, run), exercisePriorities =
+            one.exercisePriorities + (run to HealthOriginTier.WATCH.priority))
+        val auto = prefs.copy(exercise = ExerciseMode.AUTO)
+        ledger.applyHealth(window, auto, one)
+        val first = ledger.dao.logsForDay(date).single()
+        assertEquals(28, first.durationMin)
+        repeat(2) { ledger.applyHealth(window, auto, both) }
+        assertEquals(listOf(run), health.snapshots().single().workouts())
+        val saved = ledger.dao.logsForDay(date).single()
+        assertEquals(first.id, saved.id)
+        assertEquals(30, saved.durationMin)
+        ledger.delete(saved.id)
+        ledger.applyHealth(window, auto, both)
+        assertTrue(ledger.dao.logsForDay(date).isEmpty())
+        ledger.clear()
+        ledger.applyHealth(window, prefs, one)
+        val option = health.receipts().single()
+        ledger.resolveWorkout(option.token(), false, now)
+        ledger.applyHealth(window, auto, both)
+        assertTrue(ledger.dao.logsForDay(date).isEmpty())
+        assertEquals("ignored", health.receipts().single().state)
+        ledger.clear()
+        ledger.applyHealth(window, prefs, one)
+        ledger.applyHealth(window, prefs, both)
+        assertEquals(run, health.receipts().single { it.state == "suggested" }.exercise())
+    }
+
+    @Test fun watchBeatsHardwareAcrossPartialReadsAndSwitchInvalidatesToken() = runBlocking {
+        val all = setOf(Metric.STEPS)
+        val source = Source(HealthAccess(HealthService.AVAILABLE, all, hasCounter = true, counterGranted = true))
+        val enabled = prefs.copy(counter = true)
+        val counter = CounterReading(8000, 1)
+        ledger.applyHealth(window, enabled, HealthBatch(), counter)
+        ledger.applyHealth(window, enabled, HealthBatch(), counter.copy(total = 10000))
+        val batch = HealthBatch(all, measures = mapOf(day to Measures(steps = 2000)))
+        ledger.applyHealth(window, enabled, batch, counter.copy(total = 12500))
+        ledger.applyHealth(window, enabled, HealthBatch(failed = true), counter.copy(total = 14000))
+        val saved = health.snapshots().single()
+        assertEquals(2000L, saved.steps)
+        assertEquals(HEALTH_CONNECT, saved.stepSource)
+        assertNull(saved.lastCounter)
+        assertNull(saved.counterBoot)
+        val watch = ledger.syncHealth(source, enabled, window, false)
+        val phone = ledger.syncHealth(source, enabled.copy(watchFirst = false), window, false)
+        assertNotEquals(watch.key, phone.key)
+    }
+
+    @Test fun grantedButEmptyStepDayCanUseCounterUntilWatchPublishes() = runBlocking {
+        val allowed = setOf(Metric.STEPS)
+        val fake = Source(HealthAccess(HealthService.AVAILABLE, allowed, hasCounter = true, counterGranted = true),
+            HealthBatch(allowed, nextToken = "empty"))
+        val p = prefs.copy(counter = true)
+        ledger.syncHealth(fake, p, window, false)
+        fake.total += 3500
+        fake.batch = HealthBatch(nextToken = "still-empty")
+        ledger.syncHealth(fake, p, window, false)
+        assertEquals(3500L, health.snapshots().single().steps)
+        fake.batch = HealthBatch(allowed, measures = mapOf(day to Measures(steps = 2000)))
+        ledger.syncHealth(fake, p, window, false)
+        assertEquals(2000L, health.snapshots().single().steps)
+        assertEquals(2, fake.counterReads)
+        fake.batch = HealthBatch(failed = true)
+        ledger.syncHealth(fake, p, window, false)
+        assertEquals(2000L, health.snapshots().single().steps)
+        assertEquals(2, fake.counterReads)
+    }
 }

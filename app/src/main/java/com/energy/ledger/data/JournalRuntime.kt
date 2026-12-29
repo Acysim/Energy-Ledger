@@ -82,6 +82,7 @@ internal object JournalRuntime {
     fun changed() { changed.trySend(Unit) }
 
     fun dataReplaced(app: Context) {
+        PresenceJournal.clear(app)
         // Prompt dates, one-tap actions and temporary echo state belong to the old ledger.
         app.deliveryState().edit().clear().apply()
         val center = NoticeCenter(app)

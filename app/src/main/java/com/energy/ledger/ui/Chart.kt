@@ -206,6 +206,7 @@ fun LogList(today: Boolean, logs: List<EnergyLog>, labels: Map<String, String>,
                             fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (log.source.startsWith("auto_")) {
                             val kind = when {
+                                log.source == "auto_screen_time" && log.packageName?.startsWith("win:") == true -> "电脑前台"
                                 log.source == "auto_screen_time" -> "屏幕时间"
                                 log.source.startsWith("auto_health_") -> "系统健康"
                                 else -> "睡眠"

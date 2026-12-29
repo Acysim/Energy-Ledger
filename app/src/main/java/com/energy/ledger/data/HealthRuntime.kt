@@ -41,17 +41,26 @@ internal suspend fun Ledger.syncHealth(
 ): HealthPass {
     val access = safelyRead { source.access() } ?: HealthAccess()
     val granted = access.readable(prefs, background)
-    val key = listOf(window.today, window.days, window.cutoff, window.zone, prefs.exercise,
+    val key = listOf(window.today, window.days, window.cutoff, window.zone, prefs.exercise, prefs.watchFirst,
         granted.sortedBy { it.ordinal }).joinToString("/")
     val batch = if (granted.isEmpty()) HealthBatch() else
-        safelyRead { source.read(window, granted, cursor(key)) } ?: HealthBatch(failed = true)
-    val sample = if (access.useCounter(prefs)) safelyRead { source.counter() } else null
+        safelyRead { source.read(window.copy(watchFirst = prefs.watchFirst), granted, cursor(key)) } ?: HealthBatch(failed = true)
     val read = granted intersect batch.complete
+    // A successful empty day may use the optional counter. A failed read must not replace a watch total.
+    val emptySteps = prefs.counter && Metric.STEPS in granted && !batch.failed && when {
+        Metric.STEPS in read -> batch.measures[window.today]?.steps == null
+        batch.nextToken != null -> {
+            val date = window.today.toString()
+            db.health().range(date, date).singleOrNull()?.stepSource != HEALTH_CONNECT
+        }
+        else -> false
+    }
+    val sample = if (access.useCounter(prefs, emptySteps)) safelyRead { source.counter() } else null
     // A permission sheet may close or disable access while paginated reads are in flight.
     val rechecked = if (read.isNotEmpty() || sample != null) safelyRead { source.access() } ?: HealthAccess()
         else access
     val accept = rechecked.readable(prefs, background).containsAll(granted) &&
-        (sample == null || rechecked.useCounter(prefs)) && stillAllowed()
+        (sample == null || rechecked.useCounter(prefs, emptySteps)) && stillAllowed()
     val result = if (accept && (read.isNotEmpty() || sample != null))
         applyHealth(window, prefs, batch.copy(complete = read), sample)
     else HealthResult(partial = batch.failed || !accept)
@@ -70,7 +79,8 @@ internal object HealthRuntime {
         app.deliveryState().edit().putLong("body_open", System.currentTimeMillis()).apply()
     }
 
-    suspend fun sync(app: Context, ledger: Ledger, background: Boolean, force: Boolean = false) =
+    suspend fun sync(app: Context, ledger: Ledger, background: Boolean, force: Boolean = false,
+                     source: HealthDataSource? = null) =
         withContext(Dispatchers.IO) {
             val store = HealthStore(app)
             if (!store.prefs.first().active) {
@@ -83,14 +93,14 @@ internal object HealthRuntime {
                 val state = app.deliveryState()
                 val now = System.currentTimeMillis()
                 val profile = ledger.dao.profile() ?: return@withLock
-                val window = HealthWindow(now, profile.dayCutoffMinutes, p.days)
+                val window = HealthWindow(now, profile.dayCutoffMinutes, p.days, watchFirst = p.watchFirst)
                 if (background && now - state.getLong("body_sync", 0) in 0..60_000L &&
                     state.getString("body_day", null) == window.today.toString()) return@withLock
                 _syncing.value = true
                 try {
                     val pass = withTimeoutOrNull(30_000L) {
                         safelyRead {
-                            ledger.syncHealth(SystemHealth(app), p, window, background, cursor = { key ->
+                            ledger.syncHealth(source ?: SystemHealth(app), p, window, background, cursor = { key ->
                                 if (!force && state.getString("body_key", null) == key)
                                     state.getString("body_cursor", null) else null
                             }, stillAllowed = { store.prefs.first() == p && ledger.dao.profile()?.id == profile.id })
@@ -114,7 +124,7 @@ internal object HealthRuntime {
                     _status.value = when {
                         pass.result.partial -> "部分指标暂不可读，已保留其他结果"
                         pass.result.updated > 0 -> "更新 ${pass.result.updated} 天 · 入账 ${pass.result.posted} 笔"
-                        else -> "已同步，暂无变化"
+                        else -> "已同步，暂无新记录"
                     }
                     if (pass.read.isNotEmpty() && !pass.result.partial && app.noticePermission()) {
                         deliverHealthNotice(app, ledger, window, p, pass.read)

@@ -1,23 +1,24 @@
 {
-  "versionCode": 15,
-  "versionName": "3.0",
-  "publishedAt": "2026-12-28",
-  "apkSizeBytes": 3675369,
-  "sha256": "7bc1c55e7dd5aa089209a344be65bc5265217f726240e3f3ada9fcf7a5ba082d",
+  "versionCode": 17,
+  "versionName": "3.1",
+  "publishedAt": "2026-12-30",
+  "apkSizeBytes": 3776217,
+  "sha256": "fd07c20240c0eaadff667b7b4dcd7915a33931781f60814519411e1e89080ae4",
   "apkUrls": [
-    "https://gh-proxy.com/https://github.com/Acysim/Energy-Ledger/releases/download/v3.0/EnergyLedger-v3.0-release.apk",
-    "https://github.com/Acysim/Energy-Ledger/releases/download/v3.0/EnergyLedger-v3.0-release.apk"
+    "https://gh-proxy.com/https://github.com/Acysim/Energy-Ledger/releases/download/v3.1/EnergyLedger-v3.1-release.apk",
+    "https://github.com/Acysim/Energy-Ledger/releases/download/v3.1/EnergyLedger-v3.1-release.apk"
   ],
   "forceUpdate": false,
   "changelog": [
-    "首页能量舱焕新，可接入睡眠与运动数据",
-    "新增桌面组件、通知栏快记和自动复盘",
-    "跨日查流水，分析脑力、体力与情绪收支",
-    "试算休息时长，分享提醒酱配方和战报"
+    "首次打开可跟着六步高亮学记账，老用户可在「我的」重看",
+    "手表数据优先，步数不重复累加，重叠运动自动去重",
+    "一键打开健康连接管理，授权返回后自动同步",
+    "网页和听歌可选识别，游戏优先，后台音乐不重复记账",
+    "按类型管理规则，可自定义站点、每小时点数和扣血或回血"
   ],
   "panDownload": {
     "label": "蓝奏云网盘下载",
-    "url": "https://wwbit.lanzoul.com/iuWDB4l1ng6h",
-    "code": "6keb"
+    "url": "https://wwbit.lanzoul.com/ivnyk4l62xah",
+    "code": "6zsz"
   }
 }

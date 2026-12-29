@@ -22,6 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.energy.ledger.data.Backup
+import com.energy.ledger.data.capture
+import com.energy.ledger.data.restore
+import com.energy.ledger.data.restoreAndReplay
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -93,7 +96,7 @@ fun BackupPanel(vm: LedgerViewModel) {
             text = {
                 val count = backup.logs.count { !it.isDeleted }
                 Text("备份中有 " + count + " 条有效流水、" + backup.reports.size +
-                    " 份报告。恢复会覆盖当前全部账本记录，请先保存需要保留的数据。")
+                    " 份报告。恢复会断开电脑配对并覆盖当前全部账本记录，请先保存需要保留的数据。")
             },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {

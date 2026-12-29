@@ -174,13 +174,15 @@ private fun ReleaseOptions(release: UpdateManifest, dismiss: () -> Unit, ignore:
 }
 
 @Composable
-fun UpdateDialogs(vm: LedgerViewModel) {
+fun UpdateDialogs(vm: LedgerViewModel, coveredByTour: Boolean = false) {
     val updater: UpdateViewModel = viewModel()
     val activity = LocalActivity.current
     LifecycleStartEffect(updater) {
         updater.onStart()
         onStopOrDispose { updater.onStop(activity?.isChangingConfigurations == true) }
     }
+    // A replay only covers this window. Keep the lifecycle observer so closing it cannot trigger a new check.
+    if (coveredByTour) return
     val step by updater.step.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle

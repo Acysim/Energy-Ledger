@@ -50,46 +50,18 @@ suspend fun Ledger.confirmSleep(log: EnergyLog) = db.withTransaction {
     dao.putSessions(listOf(session.copy(status = "user_confirmed", updatedAt = Instant.now().toString())))
 }
 
-internal object SyncPolicy {
-    // Start is independent of the current cutoff, timezone and the next poll's end time.
-    fun key(span: Span) = "screen:${span.pkg}:${span.start}"
-    fun accepts(previous: EnergyLog?, end: Long): Boolean = previous == null ||
-        (!previous.isUserOverridden && !previous.isDeleted && end > previous.endedAt)
-
-    // A late close event can correct a longer provisional session imported by older releases.
-    fun acceptsScreen(previous: EnergyLog?, span: Span): Boolean = previous == null ||
-        (!previous.isDeleted && !previous.isUserOverridden &&
-            (previous.endedAt != span.end || previous.durationMin != span.minutes))
-
-    /** Withdraw a disproven automatic charge. Free the key so later real usage can qualify.
-     * A missing event or a changed threshold alone cannot withdraw an existing row. */
-    fun correction(previous: EnergyLog?, span: Span, date: String, rule: AppEnergyRule, now: Long): EnergyLog? {
-        if (previous == null || previous.source != "auto_screen_time" || previous.logicalDate != date ||
-            previous.externalRefKey != key(span) || previous.startedAt != span.start ||
-            previous.isDeleted || previous.isUserOverridden || previous.endedAt <= span.end ||
-            span.end <= span.start || span.minutes >= rule.minThresholdMin || span.minutes >= previous.durationMin ||
-            rule.isIgnored || !rule.autoImportEnabled) return null
-        return previous.copy(isDeleted = true, deletedAt = now, updatedAt = now, externalRefKey = null)
-    }
-
-    fun accepts(rule: AppEnergyRule, span: Span) = rule.autoImportEnabled && !rule.isIgnored &&
-        span.minutes >= rule.minThresholdMin.coerceAtLeast(1)
-
-    fun tier(rest: Rest) = when {
-        rest.nap -> 2
-        rest.minutes < 330 -> 1
-        rest.minutes < 432 -> 2
-        else -> 3
-    }
-}
-
 /** Both the picker and automatic imports preview the same defaults without writing to Room. */
 internal class AppRuleDefaults(private val activities: Collection<Activity>) {
     private val active = activities.filterNot { it.isArchived || it.protectedSleep }.associateBy { it.code }
     val other by lazy { ActivityPolicy.fallback(activities.toList(), active["game"]?.id.orEmpty()) }
 
     fun suggest(pkg: String, info: AppInfo?): AppEnergyRule {
-        val tag = info?.category ?: "other"
+        val preset = PresenceKeys.preset(pkg)
+        val tag = when {
+            pkg in PresenceKeys.games || pkg.startsWith("game:") -> "game"
+            preset != null -> preset.tag
+            else -> info?.category ?: "other"
+        }
         val (code, rate) = when (tag) {
             "game" -> "game" to 18.0
             "video", "audio" -> "game" to 12.0
@@ -99,7 +71,7 @@ internal class AppRuleDefaults(private val activities: Collection<Activity>) {
         }
         val a = active[code] ?: other
         val polarity = if (tag == "video" || tag == "audio") "restore" else "drain"
-        return AppEnergyRule(pkg, info?.label?.takeIf { it.isNotBlank() } ?: pkg, tag, a.id, polarity, rate)
+        return AppEnergyRule(pkg, preset?.title ?: info?.label?.takeIf { it.isNotBlank() } ?: pkg, tag, a.id, polarity, rate)
     }
 }
 
@@ -139,16 +111,27 @@ internal fun safeRest(rest: Rest): Rest? {
 }
 
 internal data class UsagePlan(val spans: List<Span>, val rests: List<Rest>, val dates: Set<String>,
-                             val visits: List<ScreenVisit>)
+                             val visits: List<ScreenVisit>,
+                             val evidence: PresenceHistory = PresenceHistory())
 
 /** Resolve logical days once, before touching rules or writing any child rows. */
 internal fun planUsage(events: List<Signal>, prefs: CollectionPrefs, now: Long, cutoff: Int,
-                      excluded: Set<String>, sleepEvents: List<Signal> = events): UsagePlan {
+                      excluded: Set<String>, sleepEvents: List<Signal> = events,
+                      presence: PresenceHistory = PresenceHistory()): UsagePlan {
     fun date(at: Long) = EnergyEngine.logicalDate(at.localTime(), cutoff)
     val today = date(now)
-    val intervals = if (!prefs.screen) emptyList() else atStage("屏幕时段合并") {
-        ScreenEngine.closedIntervals(events, now, excluded).filter { date(it.start) == today }
+    var until = now
+    val foreground = if (!prefs.screen) emptyList() else atStage("屏幕时段合并") {
+        ScreenEngine.closedIntervals(events, now, excluded) { _, start ->
+            // Do not charge music during an unresolved foreground tail. A later poll closes it.
+            if (presence.exclusive) until = start
+        }.filter { date(it.start) == today }
     }
+    val evidence = if (!prefs.screen) PresenceHistory() else presence.copy(media = presence.media.mapNotNull {
+        val end = minOf(it.end, until)
+        if (it.start >= end || date(it.start) != today) null else it.copy(end = end)
+    })
+    val intervals = PresenceGate.intervals(foreground, evidence)
     // Short intervals are also evidence that a legacy open-tail booking ended early.
     val spans = ScreenEngine.mergeIntervals(intervals, includeSubMinute = true).filter { it.minutes in 0..1440 }
     val visits = displayVisits(today.toString(), intervals)
@@ -158,7 +141,31 @@ internal fun planUsage(events: List<Signal>, prefs: CollectionPrefs, now: Long, 
             .mapNotNull(::safeRest).filter { date(it.end) == today }.sortedByDescending { it.minutes }
     }
     return UsagePlan(spans, rests, (spans.filter { it.minutes > 0 }.map { date(it.start).toString() } +
-        rests.map { date(it.end).toString() }).toSet(), visits)
+        rests.map { date(it.end).toString() }).toSet(), visits, evidence)
+}
+
+internal fun EnergyLog.locksPresence(span: Span): Boolean {
+    if (source != "auto_screen_time" || !isDeleted && !isUserOverridden) return false
+    val pkg = packageName ?: return false
+    val originalStart = externalRefKey?.substringAfterLast(':')?.toLongOrNull() ?: startedAt
+    if (span.start == originalStart && pkg == span.pkg) return true
+    if (span.end <= originalStart || span.start >= endedAt) return false
+    return when {
+        pkg.startsWith("media:") -> span.pkg == pkg
+        pkg in PresenceKeys.browsers -> span.pkg.startsWith("web:") || span.pkg == pkg
+        pkg.startsWith("web:") -> span.pkg.startsWith("web:") || span.pkg in PresenceKeys.browsers
+        else -> false
+    }
+}
+
+private fun UsagePlan.supersedes(old: EnergyLog): Boolean {
+    val pkg = old.packageName ?: return false
+    val newAtStart = spans.firstOrNull { it.start <= old.startedAt && it.end > old.startedAt &&
+        !it.pkg.startsWith("media:") } ?: return false
+    if (pkg in PresenceKeys.browsers && newAtStart.pkg.startsWith("web:"))
+        return evidence.pages.any { it.browser == pkg && it.key == newAtStart.pkg && it.at in old.startedAt until old.endedAt }
+    return pkg.startsWith("media:") && evidence.exclusive &&
+        evidence.media.any { it.pkg == pkg && old.startedAt in it.start until it.end }
 }
 
 internal fun safeMapping(rule: AppEnergyRule, activities: Map<String, Activity>, defaults: AppRuleDefaults): AppEnergyRule {
@@ -170,11 +177,11 @@ internal fun safeMapping(rule: AppEnergyRule, activities: Map<String, Activity>,
 /** Polls and edits serialize in Room. Never train on an unreviewed automatic estimate. */
 suspend fun Ledger.importUsage(
     events: List<Signal>, prefs: CollectionPrefs, now: Long, apps: Map<String, AppInfo>,
-    excluded: Set<String> = emptySet()
+    excluded: Set<String> = emptySet(), presence: PresenceHistory = PresenceHistory()
 ): Int = atStage("数据库事务写入") {
     db.withTransaction {
         val cutoff = dao.profile()?.dayCutoffMinutes ?: 240
-        val plan = planUsage(events, prefs, now, cutoff, excluded)
+        val plan = planUsage(events, prefs, now, cutoff, excluded, presence = presence)
         importInsideTransaction(events, prefs, now, apps, plan, cutoff)
     }
 }
@@ -220,14 +227,26 @@ private suspend fun Ledger.importInsideTransaction(
             val visible = plan.visits.filter { rules[it.packageName]?.isIgnored != true }
             if (dao.visitsForDay(today) != visible) dao.replaceVisits(today, visible)
         }
-        val imported = plan.spans.map { SyncPolicy.key(it) }.chunked(800)
-            .flatMap { dao.importedScreens(it) }.associateBy { it.externalRefKey }
+        val keys = plan.spans.mapTo(hashSetOf(), SyncPolicy::key)
+        val imported = keys.chunked(800).flatMap { dao.importedScreens(it) }.associateBy { it.externalRefKey }
+        val prior = if (plan.evidence.pages.isEmpty() && plan.evidence.media.isEmpty()) emptyList()
+            else dao.localScreenHistory(today)
+        val locks = prior.filter { it.isDeleted || it.isUserOverridden }
+        for (log in prior) {
+            if (log.isDeleted || log.isUserOverridden || log.externalRefKey in keys) continue
+            if (plan.supersedes(log)) {
+                // Only positive evidence of reclassification can withdraw an estimate. A missing
+                // usage page, changed threshold, user correction or deletion is never sufficient.
+                changed += log.copy(isDeleted = true, updatedAt = now, deletedAt = now, externalRefKey = null)
+            }
+        }
         val tracks = mutableMapOf<Pair<String, String>, ActivityModel>()
         for (span in plan.spans) {
             val day = date(span.start)
             val rule = rules[span.pkg] ?: continue
             val key = SyncPolicy.key(span)
             val old = imported[key]
+            if (locks.any { it.locksPresence(span) }) continue
             if (!SyncPolicy.accepts(rule, span)) {
                 SyncPolicy.correction(old, span, today, rule, now)?.let { changed += it }
                 continue

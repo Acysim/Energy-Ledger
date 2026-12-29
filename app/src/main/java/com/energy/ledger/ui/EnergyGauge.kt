@@ -202,7 +202,7 @@ internal fun EnergyOverview(day: DailyState, count: Int, health: HealthSnapshot?
         .clip(shape).background(Brush.linearGradient(listOf(Color(0xFFFFFBFD), Color(0xFFFFF6F9), Color(0xFFF0FAFF))))
         .border(1.dp, rim, shape).padding(horizontal = 13.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().guideTarget(GuideTargetId.ENERGY)) {
             val narrow = maxWidth < 292.dp
             val scale = LocalDensity.current.fontScale
             val orb = if (narrow) 104.dp else 116.dp

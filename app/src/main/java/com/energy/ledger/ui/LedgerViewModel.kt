@@ -20,6 +20,14 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     val dao = ledger.dao
     val collector = UsageCollector(app)
     internal val healthStore = HealthStore(app)
+    internal val tutorialStore = TutorialStore(app)
+    internal val guide = GuideSession(viewModelScope, { tutorialStore.claim(ledger) },
+        tutorialStore::finish, { notifyUser(it) })
+    override fun onCleared() {
+        tutorialStore.release()
+        super.onCleared()
+    }
+    internal var healthPanelActive = false
     internal fun syncBody(force: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
             safelyRead { HealthRuntime.sync(getApplication(), ledger, background = false, force = force) }
@@ -97,9 +105,40 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     internal val recovery = Recovery(app, this)
+    internal val phoneSync = PhoneSync(app, ledger)
+    private var foregroundSync: Job? = null
+
+    internal fun startLanForeground() {
+        foregroundSync?.cancel()
+        foregroundSync = viewModelScope.launch {
+            recovery.ready.first { it }
+            phoneSync.state.first { it.loaded }
+            while (isActive) {
+                phoneSync.sync(auto = true)
+                delay(5 * 60_000L)
+            }
+        }
+    }
+
+    private var pendingRuleSync: Job? = null
+    internal fun scheduleRuleSync() {
+        if (foregroundSync?.isActive != true || !phoneSync.state.value.automatic) return
+        pendingRuleSync?.cancel()
+        pendingRuleSync = viewModelScope.launch {
+            delay(1200)
+            phoneSync.sync(auto = true, afterEdit = true)
+        }
+    }
+
+    internal fun stopLanForeground() {
+        pendingRuleSync?.cancel()
+        foregroundSync?.cancel()
+        foregroundSync = null
+    }
+
     suspend fun backupBeforeUpdate(): String = recovery.backup()
 
-    init { runAction { ledger.initialize(); recovery.startup() } }
+    init { runAction { ledger.initialize(); recovery.startup(); phoneSync.load() } }
 
     fun <T> Flow<T>.state(initial: T) = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
     val profile = dao.observeProfile().state(null)

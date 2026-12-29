@@ -36,7 +36,7 @@ interface ActivityDao {
 }
 
 val Ledger.catalog get() = db.activityDao()
-val Activity.protectedSleep get() = code == "sleep" || code == "main_sleep" || code == "nap"
+
 
 internal enum class Removal { DELETE, ARCHIVE, REBIND_AND_ARCHIVE }
 

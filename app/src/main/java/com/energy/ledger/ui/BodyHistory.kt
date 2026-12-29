@@ -268,7 +268,7 @@ private fun HealthDetails(entry: HealthSnapshot, comparison: BodyWeek) {
         if (entry.sleepMin != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Symbol(Mark.Moon, BlueInk, Modifier.size(17.dp))
-                Text(durationText(entry.sleepMin), color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(durationText(requireNotNull(entry.sleepMin)), color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text(interval(requireNotNull(entry.sleepStart), requireNotNull(entry.sleepEnd)), fontSize = 13.sp, color = Sub)
             }
             val stages = listOfNotNull(entry.deepMin?.let { Triple("深睡", it, SleepBlue) },

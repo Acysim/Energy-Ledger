@@ -25,7 +25,8 @@ class MainActivity : ComponentActivity() {
         if (hasWindowFocus()) inspectClipboard()
         vm.collector.onForeground()
         HealthRuntime.opened(applicationContext)
-        vm.syncBody()
+        if (!vm.healthPanelActive) vm.syncBody()
+        vm.startLanForeground()
         JournalSchedule.check(applicationContext)
     }
 
@@ -45,6 +46,11 @@ class MainActivity : ComponentActivity() {
             }.getOrNull()
             vm.inspectRecipe(raw)
         }
+    }
+
+    override fun onPause() {
+        vm.stopLanForeground()
+        super.onPause()
     }
 
     override fun onStop() {

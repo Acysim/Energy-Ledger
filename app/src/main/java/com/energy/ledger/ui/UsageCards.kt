@@ -53,7 +53,7 @@ internal fun RhythmStrip(vm: LedgerViewModel, date: LocalDate, today: Boolean, r
     var expanded by rememberSaveable(date) { mutableStateOf(false) }
     val toggle = { expanded = !expanded }
     val action = if (expanded) "收起各 App 明细" else "查看各 App 明细"
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().guideTarget(GuideTargetId.RHYTHM)) {
         Row(Modifier.fillMaxWidth().clip(CardShape).clickable(onClickLabel = action, onClick = toggle)
             .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (today) "今日节奏与屏幕时间" else "当日节奏与屏幕时间", Modifier.weight(1f),
@@ -130,14 +130,16 @@ private fun AppTotals(vm: LedgerViewModel, date: LocalDate, rows: List<EnergyLog
     totals.forEach { item -> key(item.packageName) {
         HorizontalDivider(color = Border)
         val pkg = item.packageName
-        val label = byPackage[pkg]?.appLabel ?: pkg
+        val computer = pkg.startsWith("win:")
+        val label = byPackage[pkg]?.appLabel ?: pkg.removePrefix("win:")
         val icon by loadedState<ImageBitmap?>(null, catalog, pkg) {
-            catalog.icon(pkg)?.asImageBitmap()
+            if (computer) null else catalog.icon(pkg)?.asImageBitmap()
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(34.dp).clip(CircleShape).background(Sky), contentAlignment = Alignment.Center) {
-                icon?.let { Image(it, null, Modifier.fillMaxSize()) }
+                if (computer) Text("电脑", fontSize = 11.sp, color = BlueInk, fontWeight = FontWeight.Bold)
+                else icon?.let { Image(it, null, Modifier.fillMaxSize()) }
                     ?: Text(label.take(1), color = Blue, fontWeight = FontWeight.Bold)
             }
             Column(Modifier.weight(1f)) {

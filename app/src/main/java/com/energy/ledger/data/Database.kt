@@ -121,6 +121,10 @@ abstract class LedgerDao {
     @Query("SELECT * FROM energy_logs WHERE external_ref_key IN (:keys)")
     abstract suspend fun importedScreens(keys: List<String>): List<EnergyLog>
 
+    @Query("""SELECT * FROM energy_logs WHERE logical_date=:date AND source='auto_screen_time'
+        AND external_ref_key IS NOT NULL AND package_name NOT LIKE 'win:%' AND package_name NOT LIKE 'media:win:%'""")
+    abstract suspend fun localScreenHistory(date: String): List<EnergyLog>
+
     @Query("SELECT * FROM app_energy_rules ORDER BY app_label, package_name")
     abstract fun observeRules(): Flow<List<AppEnergyRule>>
 

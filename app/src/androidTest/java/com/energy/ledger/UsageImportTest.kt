@@ -5,6 +5,11 @@ import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import com.energy.ledger.data.*
 import com.energy.ledger.domain.Signal
+import com.energy.ledger.domain.BrowserMark
+import com.energy.ledger.domain.PresenceHistory
+import com.energy.ledger.domain.Span
+import com.energy.ledger.sync.SyncEngine
+import com.energy.ledger.sync.newDesktopBook
 import com.energy.ledger.domain.SignalKind.*
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
@@ -270,5 +275,63 @@ class UsageImportTest {
         assertTrue(dao.imported(key)!!.isDeleted)
         assertNull(dao.day(day.toString())!!.sleepDurationMin)
         assertEquals(100.0, dao.log(later)!!.energyBefore, 1e-6)
+    }
+
+    @Test fun browserAndMusicAreReclassifiedOnceAndUserOverridesStayLocked() = runBlocking {
+        val chrome = "com.android.chrome"
+        val game = "com.tencent.tmgp.sgame"
+        val media = "media:com.tencent.qqmusic"
+        val web = "web:bilibili.com"
+        val events = listOf(Signal(at(10), RESUME, chrome), Signal(at(10,15), RESUME, game),
+            Signal(at(10,30), PAUSE, game))
+        val history = PresenceHistory(listOf(BrowserMark(at(10)+100, chrome, web)),
+            listOf(Span(media, at(10), at(11), 60)))
+        suspend fun poll(input: PresenceHistory) =
+            ledger.importUsage(events, screen, at(12), emptyMap(), presence = input)
+        poll(PresenceHistory())
+        assertTrue(dao.logsForDay(day.toString()).any { it.packageName == chrome })
+        poll(history)
+        val result = dao.logsForDay(day.toString())
+        assertEquals(listOf(web,game,media), result.map { it.packageName })
+        assertEquals(listOf(15,15,30), result.map { it.durationMin })
+        assertEquals("screen:web:bilibili.com:${at(10)}", result.first().externalRefKey)
+        assertEquals("restore", result.first().polarity)
+        assertEquals("game", dao.rule(game)?.categoryTag)
+        assertEquals(0, poll(history))
+        val corrected = ledger.save(Draft(result.first().activityId,"restore",2,8,
+            day.atTime(10,0),"已核对"),result.first().id)
+        ledger.delete(result.last().id)
+        poll(history.copy(media = listOf(Span(media, at(10), at(11,30), 90))))
+        assertEquals(8, dao.log(corrected)?.durationMin)
+        assertEquals(2, dao.logsForDay(day.toString()).size)
+        val backup = Backup.capture(db)
+        backup.validate()
+        val out = ByteArrayOutputStream().also { backup.write(it) }
+        assertEquals(backup, Backup.read(out.toByteArray().inputStream()))
+    }
+
+    @Test fun lanReturnsNewPhoneSiteRuleAndProtectsLocalCounters() = runBlocking {
+        val site = "web:docs.example.org"
+        val rule = AppRuleDefaults(dao.activities()).suggest(site, null).copy(defaultRatePerHour = 19.0)
+        ledger.updateRule(rule)
+        db.health().put(HealthSnapshot(day.toString(), HARDWARE, at(11), steps = 2500,
+            stepSource = HARDWARE, lastCounter = 77544, counterBoot = 10))
+        var remote = newDesktopBook(at(11))
+        var watermark: String? = null
+        fun send(message: String): String {
+            assertFalse(message.contains("lastCounter") || message.contains("counterBoot"))
+            val response = SyncEngine.receive(remote, watermark, message)
+            val commit = requireNotNull(response.commit)
+            remote = commit.book
+            watermark = commit.cursor
+            return response.response
+        }
+        val first = ledger.exchangeLan(null, ::send)
+        assertEquals(19.0, remote.rules.single { it.packageName == site }.defaultRatePerHour, .001)
+        remote = remote.copy(rules = remote.rules.map { if (it.packageName == site) it.copy(defaultRatePerHour = 8.0) else it })
+        ledger.exchangeLan(first.cursor, ::send)
+        assertEquals(8.0, requireNotNull(dao.rule(site)).defaultRatePerHour, .001)
+        assertEquals(77544L, db.health().snapshots().single().lastCounter)
+        assertNull(remote.health.single().lastCounter)
     }
 }

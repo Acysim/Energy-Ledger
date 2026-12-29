@@ -2,7 +2,7 @@ package com.energy.ledger.ui
 
 import android.Manifest
 import android.content.Intent
-import android.provider.Settings
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.energy.ledger.HealthRationaleActivity
 import com.energy.ledger.data.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -49,7 +50,23 @@ internal fun HealthPanel(vm: LedgerViewModel, healthSource: HealthDataSource? = 
     fun inspect() {
         scope.launch { access = withContext(Dispatchers.IO) { safelyRead { source.access() } ?: HealthAccess() } }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { inspect() }
+    var pendingManagement by rememberSaveable { mutableStateOf(false) }
+    var guidance by rememberSaveable { mutableStateOf<String?>(null) }
+    DisposableEffect(vm) {
+        vm.healthPanelActive = true
+        onDispose { vm.healthPanelActive = false }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val returning = pendingManagement
+        pendingManagement = false
+        vm.runAction {
+            resumeHealth(vm.healthStore.prefs.first(), returning,
+                inspect = { withContext(Dispatchers.IO) { safelyRead { source.access() } ?: HealthAccess() } },
+                enable = { vm.healthStore.update { it.copy(connect = it.metrics.isNotEmpty()) } },
+                display = { current, reason -> access = current; guidance = reason },
+                sync = { HealthRuntime.sync(app, vm.ledger, background = false, source = source) })
+        }
+    }
     fun update(sync: Boolean = false, change: (HealthPrefs) -> HealthPrefs) {
         vm.runAction {
             vm.healthStore.update(change)
@@ -59,8 +76,8 @@ internal fun HealthPanel(vm: LedgerViewModel, healthSource: HealthDataSource? = 
     val permission = rememberLauncherForActivityResult(
         remember { PermissionController.createRequestPermissionResultContract() }
     ) {
+        // ON_RESUME will sync the selected permissions using the incremental cursor.
         inspect()
-        vm.syncBody(force = true)
     }
     val motion = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         inspect()
@@ -83,6 +100,7 @@ internal fun HealthPanel(vm: LedgerViewModel, healthSource: HealthDataSource? = 
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         TextButton(back) { Text("‹  返回") }
+        TextButton({ vm.guide.replay(GuideTargetId.HEALTH) }) { Text("查看健康教程", color = BlueInk) }
         Spacer(Modifier.weight(1f))
         TextButton({ launch(Intent(context, HealthRationaleActivity::class.java)) }) { Text("隐私说明", color = BlueInk) }
     }
@@ -102,7 +120,22 @@ internal fun HealthPanel(vm: LedgerViewModel, healthSource: HealthDataSource? = 
             if (p.connect) TextButton({ update { it.copy(connect = false, background = false) }
                 NoticeCenter(app).cancel(Scene.HEALTH) }) { Text("停用") }
         }
-        Hint("选好想看的指标，隔几天回来就有一份回顾。未授权时仍可手动记账或通过使用情况估算睡眠。")
+        if (supported || Build.VERSION.SDK_INT >= 34) {
+            Button(onClick = {
+                pendingManagement = true
+                guidance = null
+                if (!launchHealthManagement(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS,
+                    Build.VERSION.SDK_INT) { context.startActivity(Intent(it)) }) {
+                    pendingManagement = false
+                    guidance = HEALTH_SETTINGS_HELP
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text("一键打开健康连接管理（互通小米运动健康 / 手表应用）", fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            Hint("互通小米运动健康或手表应用。允许手表应用写入，允许精力账本读取。返回后仅同步下方已选且获准的项目。")
+        }
+        guidance?.let { Hint(it) }
         if (!supported && access != null) {
             if (a.service == HealthService.UPDATE_REQUIRED) {
                 OutlinedButton({
@@ -120,6 +153,14 @@ internal fun HealthPanel(vm: LedgerViewModel, healthSource: HealthDataSource? = 
         }
     }
     Panel(compact = true, glass = true) {
+        Row(Modifier.fillMaxWidth().toggleable(p.watchFirst, role = Role.Switch) { on ->
+            update(p.connect) { it.copy(watchFirst = on) }
+        }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("优先采用手表/手环数据", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Switch(checked = p.watchFirst, onCheckedChange = null)
+        }
+        Hint("当手表与手机同日都有步数、睡眠或运动时，优先导入手表数据，不与手机重复叠加；未佩戴时自动回退手机。")
+        HorizontalDivider(color = Border)
         SectionTitle("读取范围", "仅限所选项目")
         Metric.entries.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,10 +205,6 @@ internal fun HealthPanel(vm: LedgerViewModel, healthSource: HealthDataSource? = 
                 Text(if (!p.connect) "接入健康连接" else "允许读取剩余 ${missing.size} 项")
             }
             if (p.connect && missing.isNotEmpty()) Hint("未授权 · " + missing.joinToString("、") { it.title })
-            TextButton({ launch(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS),
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${app.packageName}".toUri())) }) {
-                Text("管理系统授权  ›", color = BlueInk)
-            }
             if (a.supportsBackground && active) {
                 SettingSwitch("允许后台同步", p.background && a.backgroundGranted) { on ->
                     update { it.copy(background = on) }
@@ -203,7 +240,7 @@ internal fun HealthPanel(vm: LedgerViewModel, healthSource: HealthDataSource? = 
     Panel(compact = true, glass = true) {
         SectionTitle("手机计步器", "低功耗补充")
         if (a.hasCounter) {
-            SettingSwitch("缺少健康步数授权时使用", p.counter && a.counterGranted) { on ->
+            SettingSwitch("健康连接没有步数时使用", p.counter && a.counterGranted) { on ->
                 if (on && !a.counterGranted) {
                     if (runCatching { motion.launch(Manifest.permission.ACTIVITY_RECOGNITION) }.isFailure)
                         vm.notifyUser("请在系统设置中允许身体活动权限")
@@ -214,8 +251,9 @@ internal fun HealthPanel(vm: LedgerViewModel, healthSource: HealthDataSource? = 
     }
     Panel(glass = true) {
         SectionTitle("手表数据怎么进来")
-        Hint("可在小米运动健康、华为运动健康、OPPO 健康、三星健康、Zepp 或 Google Fit 中查找「同步至 Health Connect / 健康连接」，允许写入所选项目，再回这里授权读取。")
-        Hint("支持情况取决于品牌、地区及版本。没有同步选项或手表没有写入的项目会自动略过。")
+        Hint("不用去小米运动健康里找同步开关。点上方「一键打开健康连接管理」，在系统的「应用权限」列表中分别打开两个应用。")
+        Hint("允许小米运动健康或手表配套应用写入所需项目，再允许精力账本读取相同项目。返回本页会自动检查授权并同步已有记录。")
+        Hint("华为、OPPO、三星、Zepp 等也可按此方式连接。支持情况随地区和版本而异。若应用未列出或没有写入数据，账本无法代为读取，可用手机计步器或手动记录。")
     }
     if (autoDialog) AlertDialog(onDismissRequest = { autoDialog = false }, title = { Text("自动补齐运动？") },
         text = { Text("近 ${p.days} 天及之后的空白运动时段会入账并重算当天精力。步行记为散步，跑步、骑行和力量等记为运动。") },

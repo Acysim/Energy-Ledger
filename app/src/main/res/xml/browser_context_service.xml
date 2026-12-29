@@ -1,0 +1,10 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/presence_site_description"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:notificationTimeout="350"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="false"
+    android:isAccessibilityTool="false"
+    android:accessibilityFlags="flagReportViewIds"
+    android:packageNames="com.android.chrome,com.chrome.beta,com.chrome.dev,com.chrome.canary,com.microsoft.emmx,org.mozilla.firefox,org.mozilla.fenix,org.mozilla.firefox_beta,mark.via,mark.via.gp,com.quark.browser,com.android.browser,com.mi.globalbrowser,com.huawei.browser,com.heytap.browser,com.coloros.browser,com.oppo.browser,com.vivo.browser,com.sec.android.app.sbrowser,com.UCMobile,com.UCMobile.intl,com.uc.browser.en,com.tencent.mtt,com.brave.browser"/>

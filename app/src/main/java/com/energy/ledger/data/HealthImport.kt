@@ -19,14 +19,17 @@ internal suspend fun Ledger.applyHealth(
     val until = window.today.toString()
     val existing = health.range(from, until).associateBy { it.date }
     val metrics = batch.complete intersect prefs.metrics
-    val nights = batch.mainNights(window)
+    val policy = window.copy(watchFirst = prefs.watchFirst)
+    val nights = batch.mainNights(policy)
     // Invalid or still-open sessions are not evidence of a deletion. Keep the last usable night.
     val uncertain = batch.nights.filter { !it.valid(window.now) }
         .map { window.morning(it.start, it.end) }.toSet()
-    val exercises = batch.exercisesByDay(window)
+    val exercises = batch.exercisesByDay(policy)
+    val receipts = if (prefs.watchFirst && Metric.EXERCISE in metrics)
+        health.during(from, until).filter { it.type != "主睡眠" }.groupBy { it.date } else emptyMap()
     val source = HEALTH_CONNECT
     val synced = window.now
-    val writer = HealthWriter(this, profile, window, dao.activities().associateBy { it.id })
+    val writer = HealthWriter(this, profile, policy, dao.activities().associateBy { it.id })
     val current = mutableSetOf<String>()
     var updated = 0
     for (date in window.dates) {
@@ -36,7 +39,7 @@ internal suspend fun Ledger.applyHealth(
         val night = nights[date]
         val sports = exercises[date].orEmpty()
         val reading = counter.takeIf { date == window.today && it != null && it.total >= 0 &&
-            Metric.STEPS in prefs.metrics && Metric.STEPS !in metrics }
+            Metric.STEPS in prefs.metrics && (Metric.STEPS !in metrics || totals?.steps == null) }
         val hasRemote = night != null || sports.isNotEmpty() || totals != null
         if (!hasRemote && previous == null && reading == null) continue
         // Never merge a pre-upgrade sample with live data.
@@ -65,7 +68,8 @@ internal suspend fun Ledger.applyHealth(
             for (sport in sports) {
                 val receipt = HealthReceipt(sport.id, sport.start, sport.end, key, sport.type, "reference", window.now)
                 current += receipt.token()
-                writer.workout(receipt, prefs.exercise)
+                val prior = receipts[key].orEmpty().filter { sameWorkout(it.exercise(), sport) }
+                writer.workout(receipt, prefs.exercise, prior, batch.exercisePriorities)
             }
         }
         if (row == previous) continue
@@ -144,13 +148,32 @@ private class HealthWriter(
         save(date, main, receipt, night.minutes, SyncPolicy.tier(rest), "health:sleep:$date", old)
     }
 
-    suspend fun workout(input: HealthReceipt, mode: ExerciseMode): Boolean {
+    suspend fun workout(input: HealthReceipt, mode: ExerciseMode,
+                        overlap: List<HealthReceipt> = emptyList(), priorities: Map<Workout, Int> = emptyMap()): Boolean {
         val matched = health.matching(input.recordId, input.start, input.end).filter { it.type != "主睡眠" }
-        if (matched.any { it.state in setOf("booked", "ignored", "occupied") }) return false
+        if ((matched + overlap).any { it.state == "ignored" || it.state == "occupied" }) return false
         val old = matched.firstOrNull { it.token() == input.token() }
+        if (old?.state == "booked") return false
         val receipt = input.copy(seenAt = old?.seenAt ?: window.now)
         val code = if (input.type == "步行") "walk" else "exercise"
         val activity = activities.values.firstOrNull { it.code == code && !it.isArchived }
+        val booked = (matched + overlap).filter { it.state == "booked" }.distinctBy { it.token() }
+        if (booked.isNotEmpty()) {
+            // A delayed watch upload can replace an untouched automatic phone estimate in place.
+            // Demand evidence of both sources in THIS read. Never infer an old source from its ID.
+            if (mode != ExerciseMode.AUTO || activity == null || !window.watchFirst) return false
+            val incoming = priorities[input.exercise()] ?: return false
+            if (incoming < HealthOriginTier.WEARABLE_APP.priority) return false
+            val id = booked.mapNotNull { it.logId }.distinct().singleOrNull() ?: return false
+            val log = dao.log(id) ?: return false
+            if (log.isDeleted || log.isUserOverridden || log.source != HEALTH_EXERCISE) return false
+            val previous = booked.singleOrNull { log.externalRefKey == "health:exercise:${it.token()}" } ?: return false
+            val prior = priorities[previous.exercise()] ?: return false
+            if (prior >= incoming || previous.date != input.date ||
+                health.occupiedExcept(input.start, input.end, activity.id, id)) return false
+            save(receipt.date, activity, receipt, receipt.exercise().minutes, 2, "health:exercise:${receipt.token()}", log)
+            return true
+        }
         val state = when {
             mode == ExerciseMode.REFERENCE || activity == null -> "reference"
             health.occupied(input.start, input.end, activity.id) -> "occupied"

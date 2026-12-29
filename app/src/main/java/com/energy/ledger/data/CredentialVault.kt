@@ -92,6 +92,24 @@ private fun open(secret: SecretKey, value: String, binding: String): String {
     return cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
 }
 
+/** Keep the large sync cursor out of Keystore IPC. Only the per-write AES key goes to Keystore. */
+internal class LanVault(private val hardware: KeySource = AndroidKeys) {
+    private val alias = "energy-ledger-lan-v1"
+
+    fun encrypt(json: String): Pair<String, String> {
+        val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val wrapped = seal(hardware.load(alias), Base64.getEncoder().encodeToString(bytes), alias)
+        return wrapped to seal(SecretKeySpec(bytes, "AES"), json, alias)
+    }
+
+    fun decrypt(wrapped: String, ciphertext: String): String {
+        val bytes = Base64.getDecoder().decode(open(hardware.load(alias), wrapped, alias))
+        return open(SecretKeySpec(bytes, "AES"), ciphertext, alias)
+    }
+
+    fun forget() = hardware.reset(alias)
+}
+
 // Preserve the v2 wire format for migration fixtures. New writes always use an isolated alias.
 internal object Vault {
     fun encrypt(value: String, endpoint: String, fixture: KeySource? = null) =

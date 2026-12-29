@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "EnergyLedger"
-include(":app")
+include(":app", ":core")

@@ -6,13 +6,18 @@ import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.energy.ledger.data.*
@@ -66,7 +71,7 @@ class JournalInteractionTest {
             if (screen.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() == visible) return
             Thread.sleep(20)
         }
-        fail("Expected visibility of ${label} to be ${visible}\n" + screen.onRoot().printToString())
+        fail("Expected visibility of ${label} to be ${visible}\n" + screen.onAllNodes(isRoot()).printToString())
     }
 
     @Test fun glassCellCyclesThroughAccessibleReadingsAndBackWithAnimationDisabled() {
@@ -281,6 +286,251 @@ class JournalInteractionTest {
             val stored = requireNotNull(vm.dao.companionProfile())
             assertEquals("", stored.memory)
             assertEquals(setOf(before, stored), vm.ledger.db.journal().cards().map { it.profile() }.toSet())
+        }
+    }
+
+    @Test fun openManagementThenResumeRechecksGrantsAndReadsExactlyOnce() {
+        runBlocking { vm.healthStore.update { HealthPrefs(metrics = setOf(Metric.STEPS)) } }
+        var allowed = false
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val source = object : HealthDataSource {
+            override suspend fun access() = HealthAccess(HealthService.AVAILABLE,
+                if (allowed) setOf(Metric.STEPS) else emptySet())
+            override suspend fun read(window: HealthWindow, metrics: Set<Metric>, token: String?): HealthBatch {
+                reads.incrementAndGet()
+                return HealthBatch(metrics, measures = mapOf(window.today to Measures(steps = 2000)), nextToken = "fresh")
+            }
+        }
+        host.setContent { LedgerTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) { HealthPanel(vm, source) {} }
+        } }
+        until("健康连接可用 · 尚未开启")
+        screen.onNodeWithText("一键打开健康连接管理（互通小米运动健康 / 手表应用）").performScrollTo().performClick()
+        assertEquals(androidx.health.connect.client.HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS,
+            shadowOf(host).nextStartedActivity.action)
+        activity.pause()
+        allowed = true
+        activity.resume()
+        until("已允许 1 / 1 项 · 只读")
+        until("更新 1 天 · 入账 0 笔")
+        assertEquals(1, reads.get())
+        assertTrue(runBlocking { vm.healthStore.prefs.first().connect })
+        assertEquals(2000L, runBlocking { vm.ledger.db.health().snapshots().single().steps })
+        screen.onNodeWithText("优先采用手表/手环数据").performScrollTo().performClick()
+        screen.waitUntil(5000) {
+            shadowOf(host.mainLooper).idleFor(50, TimeUnit.MILLISECONDS)
+            runBlocking { !vm.healthStore.prefs.first().watchFirst }
+        }
+    }
+
+    @Test fun siteRuleCanBeAddedAndEditedWithoutGrantingScreenAccess() {
+        host.setContent { LedgerTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) { CollectionPanel(vm) {} }
+        } }
+        until("App 规则管理")
+        screen.onNodeWithText("App 规则管理").performScrollTo().performClick()
+        until("＋ 新增站点")
+        screen.onNodeWithText("＋ 新增站点").performClick()
+        until("新增网页站点")
+        val domain = screen.onNode(hasSetTextAction() and hasText("域名"))
+        domain.performTextInput("example.org/search?q=private")
+        screen.onNodeWithText("设置规则").assertIsNotEnabled()
+        screen.onNodeWithText("请只填主机名，不要粘贴完整网址。").assertExists()
+        domain.performTextReplacement("Docs.Example.org")
+        screen.onNodeWithText("设置规则").assertIsEnabled().performClick()
+        until("保存规则")
+        screen.onNodeWithText("恢复精力").performScrollTo().performClick()
+        screen.onNode(hasSetTextAction() and hasText("每小时回血（0–100 点）"))
+            .performScrollTo().performTextReplacement("17.5")
+        screen.onNodeWithText("保存规则").performClick()
+        until("web:docs.example.org")
+        val stored = runBlocking(Dispatchers.IO) { requireNotNull(vm.dao.rule("web:docs.example.org")) }
+        assertEquals("restore", stored.defaultPolarity)
+        assertEquals(17.5, stored.defaultRatePerHour, 0.0)
+        screen.onNodeWithText("web:docs.example.org").performClick()
+        until("保存规则")
+        screen.onNodeWithText("忽略，不自动入账").performScrollTo().performClick()
+        screen.onNodeWithText("保存规则").performClick()
+        screen.waitUntil(5000) {
+            shadowOf(host.mainLooper).idleFor(50, TimeUnit.MILLISECONDS)
+            runBlocking(Dispatchers.IO) { vm.dao.rule("web:docs.example.org")?.isIgnored == true }
+        }
+        assertEquals(PresenceOptions(), runBlocking { PresenceStore(host).options.first() })
+    }
+
+    private val permissionTitle = "开启权限，解锁自动记录"
+    private val guideFlag = booleanPreferencesKey("has_seen_first_guide")
+
+    private fun openFreshBook() {
+        val info = shadowOf(host.packageManager).getInternalMutablePackageInfo(host.packageName)
+        info.firstInstallTime = 12345L
+        info.lastUpdateTime = info.firstInstallTime
+        runBlocking(Dispatchers.IO) {
+            host.application.guideStore.edit { it.remove(guideFlag) }
+            host.application.collectionStore.edit { it.remove(booleanPreferencesKey("has_seen_permission_onboarding")) }
+            assertFalse(vm.dao.hasLedgerEntries())
+            assertFalse(vm.ledger.db.journal().hasArchives())
+        }
+        host.setContent { LedgerTheme { LedgerApp(vm) } }
+        step(1)
+        assertFalse(runBlocking { vm.tutorialStore.completed() })
+    }
+
+    private fun step(index: Int) {
+        until("$index / 6")
+        screen.onNodeWithText("跳过").assertIsDisplayed()
+        screen.onNodeWithText(if (index == 6) "完成" else "下一步").assertIsDisplayed()
+        if (index == 1) screen.onNodeWithText("上一步").assertDoesNotExist()
+        else screen.onNodeWithText("上一步").assertIsDisplayed()
+        screen.onNodeWithText(permissionTitle).assertDoesNotExist()
+        val id = GuideTargetId.entries[index - 1]
+        val target = screen.onNodeWithTag("guide-target-$id", useUnmergedTree = true)
+        val positioned = hasTestTag("guide-card-ABOVE") or hasTestTag("guide-card-BELOW")
+        screen.waitUntil(8000) {
+            shadowOf(host.mainLooper).idleFor(30, TimeUnit.MILLISECONDS)
+            screen.mainClock.advanceTimeBy(50)
+            screen.onAllNodes(positioned).fetchSemanticsNodes().size == 1
+        }
+        val bounds = target.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val card = screen.onNode(positioned).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Step $index: $card overlaps $bounds", card.bottom < bounds.top || card.top > bounds.bottom)
+        val label = if (index <= 3) "首页" else "我的"
+        screen.onNode(isSelected() and hasAnyDescendant(hasText(label)), useUnmergedTree = true).assertExists()
+        assertEquals(id, (vm.guide.phase.value as GuidePhase.Showing).target)
+    }
+
+    private fun advanceTo(index: Int) {
+        screen.onNodeWithText("下一步").performClick()
+        step(index)
+    }
+
+    private fun expectPermissions() {
+        until(permissionTitle)
+        screen.onNodeWithTag("guide-overlay").assertDoesNotExist()
+        assertEquals(true, runBlocking { host.application.guideStore.data.first()[guideFlag] })
+        assertFalse(runBlocking { PermissionOnboarding(host.application.collectionStore).alreadySeen() })
+    }
+
+    @Test fun guideSwitchesTabsInBothDirectionsAndHandsOffOnceAtCompletion() {
+        openFreshBook()
+        advanceTo(2)
+        advanceTo(3)
+        advanceTo(4)
+        screen.onNodeWithText("上一步").performClick()
+        step(3)
+        advanceTo(4)
+        advanceTo(5)
+        advanceTo(6)
+        assertFalse(runBlocking { vm.tutorialStore.completed() })
+        screen.onNodeWithText("完成").performClick()
+        expectPermissions()
+    }
+
+    @Test fun skippingInTheMiddleOpensPermissionsWithoutChangingTheBook() {
+        openFreshBook()
+        advanceTo(2)
+        screen.onNodeWithText("跳过").performClick()
+        expectPermissions()
+        assertTrue(runBlocking { vm.dao.logs().isEmpty() })
+    }
+
+    @Test fun guideConsumesTouchesAndBackStepsBeforeFirstStepDismissal() {
+        openFreshBook()
+        val target = screen.onNodeWithTag("guide-target-ENERGY", useUnmergedTree = true)
+        val before = target.fetchSemanticsNode().boundsInRoot
+        val dial = screen.onNodeWithContentDescription("精力能量舱", useUnmergedTree = true)
+        val state = androidx.compose.ui.semantics.SemanticsProperties.StateDescription
+        val reading = dial.fetchSemanticsNode().config[state]
+        val dialCenter = dial.fetchSemanticsNode().boundsInRoot.center
+        val mineCenter = screen.onNodeWithText("我的", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        screen.onNodeWithTag("guide-overlay").performTouchInput {
+            click(dialCenter)
+            swipeUp()
+            click(mineCenter)
+        }
+        step(1)
+        assertEquals(reading, dial.fetchSemanticsNode().config[state])
+        assertEquals(before, target.fetchSemanticsNode().boundsInRoot)
+        advanceTo(2)
+        screen.runOnUiThread { host.onBackPressedDispatcher.onBackPressed() }
+        step(1)
+        screen.runOnUiThread { host.onBackPressedDispatcher.onBackPressed() }
+        expectPermissions()
+        assertFalse(host.isFinishing)
+    }
+
+    @Test fun guideSurvivesReplacingTheEntireCompositionWhileWaitingForTheLastTap() {
+        openFreshBook()
+        advanceTo(2)
+        host.setContent { LedgerTheme { LedgerApp(vm) } }
+        step(2)
+        assertFalse(runBlocking { vm.tutorialStore.completed() })
+        screen.onNodeWithText("跳过").performClick()
+        expectPermissions()
+    }
+
+    @Test fun guideOnAShortScreenWithoutATargetKeepsAllActionsReachable() {
+        val guide = GuideSession(kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined),
+            { GuideLaunch.FIRST }, {}, { fail(it) })
+        guide.start()
+        host.setContent { LedgerTheme {
+            val phase by guide.phase.collectAsStateWithLifecycle()
+            val step = phase as? GuidePhase.Showing
+            Box(Modifier.size(274.dp, 188.dp)) {
+                if (step != null) SpotlightTour(step.target, androidx.compose.runtime.remember { GuideAnchors() }, guide)
+            }
+        } }
+        until("1 / 6")
+        screen.onNodeWithTag("guide-card-CENTER").assertIsDisplayed()
+        screen.onNodeWithText("下一步").assertIsDisplayed().performClick()
+        until("2 / 6")
+        screen.onNodeWithText("上一步").assertIsDisplayed().performClick()
+        until("1 / 6")
+        screen.onNodeWithText("跳过").assertIsDisplayed().performClick()
+        until("跳过", false)
+        assertEquals(GuidePhase.Permissions, guide.phase.value)
+    }
+
+    @Test fun mineReplaysOnTheRealPagesWithoutTouchingHistoryOrReopeningPermissions() {
+        openFreshBook()
+        screen.onNodeWithText("跳过").performClick()
+        expectPermissions()
+        screen.onNodeWithText("暂不授权，直接体验").performClick()
+        until(permissionTitle, false)
+        val date = vm.today.value.minusDays(1)
+        val (logs, archive) = runBlocking(Dispatchers.IO) {
+            val work = vm.dao.activities().first { it.code == "work" }
+            vm.ledger.save(Draft(work.id, "drain", 2, 30, date.atTime(12, 0)))
+            vm.ledger.autoSummary(date, true) { ApiConfig() }
+            vm.dao.logs() to vm.ledger.db.journal().archive(date.toString())
+        }
+        assertNotNull(archive)
+        vm.selected.value = date
+        until("回今天")
+        until("当日节奏与屏幕时间")
+        screen.onNodeWithText("我的").performClick()
+        until("使用教程与功能指南")
+        screen.onNodeWithText("使用教程与功能指南").performClick()
+        step(1)
+        assertTrue((vm.guide.phase.value as GuidePhase.Showing).replayMode)
+        for (i in 2..6) advanceTo(i)
+        screen.onNodeWithText("完成").performClick()
+        until("使用教程与功能指南")
+        screen.onNodeWithText(permissionTitle).assertDoesNotExist()
+        assertEquals(GuidePhase.Ready, vm.guide.phase.value)
+        assertEquals(date, vm.selected.value)
+        // An explicit replay remains available even if this private preference is absent.
+        runBlocking { host.application.guideStore.edit { it.remove(guideFlag) } }
+        screen.onNodeWithText("使用教程与功能指南").performClick()
+        step(1)
+        screen.onNodeWithText("跳过").performClick()
+        until("使用教程与功能指南")
+        assertEquals(GuidePhase.Ready, vm.guide.phase.value)
+        screen.onNodeWithText(permissionTitle).assertDoesNotExist()
+        runBlocking(Dispatchers.IO) {
+            assertFalse(vm.tutorialStore.completed())
+            assertEquals(logs, vm.dao.logs())
+            assertEquals(archive, vm.ledger.db.journal().archive(date.toString()))
         }
     }
 }

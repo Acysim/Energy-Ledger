@@ -1,6 +1,7 @@
 package com.energy.ledger.data
 
 import android.app.usage.UsageStatsManager
+import com.energy.ledger.domain.PresenceKeys
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -14,6 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal enum class AppFilter(val title: String) {
+    ALL("全部"), WEB("网页站点"), MEDIA("听歌媒体"), GAME("游戏"), PHONE("手机应用"), PC("电脑应用"),
     INSTALLED("全部已安装"), RECENT("近期使用"), CONFIGURED("已配置规则"), IGNORED("已忽略")
 }
 
@@ -23,10 +25,17 @@ internal data class CatalogApp(
     val lastUsed: Long?,
     val rule: AppEnergyRule?
 ) {
-    val label = info?.label?.takeUnless { it.isBlank() || it == pkg } ?: rule?.appLabel ?: pkg
+    val label = info?.label?.takeUnless { it.isBlank() || it == pkg } ?: rule?.appLabel ?: PresenceKeys.preset(pkg)?.title ?: pkg
 
     fun matches(filter: AppFilter, query: String): Boolean {
         val included = when (filter) {
+            AppFilter.ALL -> true
+            AppFilter.WEB -> pkg.startsWith("web:")
+            AppFilter.MEDIA -> pkg.startsWith("media:")
+            AppFilter.GAME -> pkg.startsWith("game:") || rule?.categoryTag == "game" ||
+                info?.category == "game" || pkg in PresenceKeys.games
+            AppFilter.PHONE -> ':' !in pkg
+            AppFilter.PC -> pkg.startsWith("win:") || pkg.startsWith("media:win:")
             AppFilter.INSTALLED -> info != null
             AppFilter.RECENT -> lastUsed != null
             AppFilter.CONFIGURED -> rule != null
@@ -56,7 +65,7 @@ internal data class AppScan(
 
 internal fun ApplicationInfo.appInfo(pm: PackageManager): AppInfo {
     val name = runCatching { loadLabel(pm).toString().trim() }.getOrNull()
-    val tag = when (category) {
+    val tag = if (packageName in PresenceKeys.games) "game" else when (category) {
         ApplicationInfo.CATEGORY_GAME -> "game"
         ApplicationInfo.CATEGORY_AUDIO -> "audio"
         ApplicationInfo.CATEGORY_VIDEO -> "video"
@@ -77,7 +86,8 @@ internal class AppCatalog(context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    fun describe(pkg: String): AppInfo = names.get(pkg) ?: runCatching {
+    fun describe(pkg: String): AppInfo = PresenceKeys.preset(pkg)?.let { AppInfo(it.title, it.tag) }
+        ?: names.get(pkg) ?: runCatching {
         pm.getApplicationInfo(pkg, 0).appInfo(pm).also { names.put(pkg, it) }
     }.getOrElse { AppInfo(pkg, "other") }
 
@@ -98,7 +108,7 @@ internal class AppCatalog(context: Context) {
         }
         // Include third-party apps with no visible launcher activity on this ROM.
         val installed = runCatching { pm.getInstalledApplications(0) }.getOrNull()
-        val known = recent.orEmpty().keys + configured
+        val known = recent.orEmpty().keys + configured.filterNot { it.contains(':') }
         for (info in installed.orEmpty()) {
             if ((info.flags and ApplicationInfo.FLAG_SYSTEM) == 0 || info.packageName in known) {
                 packages[info.packageName] = info

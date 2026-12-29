@@ -6,7 +6,7 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /** Matches Replay: use one longest main sleep per day, including manually corrected nights. */
-internal fun usualSleepDifference(date: LocalDate, minutes: Int, days: List<DailyState>): Int? {
+fun usualSleepDifference(date: LocalDate, minutes: Int, days: List<DailyState>): Int? {
     val start = date.minusDays(14).toString()
     val end = date.toString()
     val previous = days.asSequence().filter { it.logicalDate >= start && it.logicalDate < end }
@@ -15,9 +15,9 @@ internal fun usualSleepDifference(date: LocalDate, minutes: Int, days: List<Dail
     return minutes - previous.average().roundToInt()
 }
 
-internal enum class RhythmKind { DRAIN, NIGHT_DRAIN, RESTORE, SLEEP }
-internal data class RhythmPart(val kind: RhythmKind, val start: Float, val end: Float)
-internal data class DayRhythm(val sleep: EnergyLog?, val parts: List<RhythmPart>) {
+enum class RhythmKind { DRAIN, NIGHT_DRAIN, RESTORE, SLEEP }
+data class RhythmPart(val kind: RhythmKind, val start: Float, val end: Float)
+data class DayRhythm(val sleep: EnergyLog?, val parts: List<RhythmPart>) {
     // Half-open ranges give each boundary a single destination, even at adjacent segments.
     fun isSleepAt(fraction: Float) = parts.any {
         it.kind == RhythmKind.SLEEP && fraction >= it.start && fraction < it.end
@@ -50,7 +50,7 @@ private fun visibleParts(raw: List<RhythmPart>): List<RhythmPart> {
 }
 
 /** The chart follows wall-clock time, including late-night usage booked before the ledger cutoff. */
-internal fun dayRhythm(
+fun dayRhythm(
     date: LocalDate, logs: List<EnergyLog>, mainId: String, zone: ZoneId = ZoneId.systemDefault(),
     rules: List<AppEnergyRule> = emptyList(), visits: List<ScreenVisit> = emptyList()
 ): DayRhythm {

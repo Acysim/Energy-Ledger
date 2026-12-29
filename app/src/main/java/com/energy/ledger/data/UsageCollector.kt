@@ -22,13 +22,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-@kotlinx.serialization.Serializable
-data class CollectionPrefs(
-    val screen: Boolean = false, val sleep: Boolean = false,
-    val naps: Boolean = false, val custom: Boolean = false,
-    val start: Int = 1200, val end: Int = 840, val buffer: Int = 0
-)
-
 internal val Context.collectionStore by preferencesDataStore("collection",
     corruptionHandler = ReplaceFileCorruptionHandler { failure ->
         CollectionDiagnostics.record(failure, "采集配置损坏，已重建")
@@ -67,6 +60,13 @@ class UsageCollector(context: Context) {
     @Volatile private var foreground = false
     private var scheduled: Boolean? = null
     private val catalog by lazy { AppCatalog(app) }
+    private suspend fun presence(ledger: Ledger, window: EventWindow?): com.energy.ledger.domain.PresenceHistory {
+        if (window == null) return com.energy.ledger.domain.PresenceHistory()
+        val settings = PresenceStore(app).options.first()
+        if (!settings.screen) return com.energy.ledger.domain.PresenceHistory()
+        val rules = ledger.dao.rules()
+        return PresenceJournal.history(app, window, settings, rules)
+    }
     private val excluded by lazy { excludedPackages() }
     private val app = context.applicationContext
     val prefs: Flow<CollectionPrefs> = app.collectionStore.data
@@ -215,7 +215,7 @@ class UsageCollector(context: Context) {
                 stream + history.filter { it.at in window.from..window.until }
             }
             val ignored = if (p.screen) atStage("识别系统应用") { excluded } else emptySet()
-            val plan = planUsage(screen, p, now, cutoff, ignored, sleep)
+            val plan = planUsage(screen, p, now, cutoff, ignored, sleep, presence(ledger, windows.screen))
             val packages = plan.visits.mapTo(mutableSetOf()) { it.packageName }
             val apps = atStage("读取应用名称") { packages.associateWith(catalog::describe) }
             val written = if (plan.spans.isEmpty() && plan.rests.isEmpty()) 0 else
@@ -239,7 +239,7 @@ class UsageCollector(context: Context) {
                 readEvents(w.from, w.until + 1) + extra.filter { it.at in w.from..w.until }
             }.orEmpty()
             val sleep = read(windows.sleep)
-            val plan = planUsage(read(windows.screen), p, end, cutoff, excluded, sleep)
+            val plan = planUsage(read(windows.screen), p, end, cutoff, excluded, sleep, presence(ledger, windows.screen))
             if (plan.spans.isNotEmpty() || plan.rests.isNotEmpty()) {
                 val apps = plan.visits.map { it.packageName }.distinct().associateWith(catalog::describe)
                 ledger.postUsage(plan, sleep, p, end, apps, cutoff)

@@ -33,10 +33,16 @@ fun Mine(vm: LedgerViewModel, profile: Profile, settings: Settings, activities: 
     var character by rememberSaveable { mutableStateOf(false) }
     var reminders by rememberSaveable { mutableStateOf(false) }
     var health by rememberSaveable { mutableStateOf(false) }
+    var lan by rememberSaveable { mutableStateOf(false) }
     var updates by rememberSaveable { mutableStateOf(false) }
     var api by rememberSaveable { mutableStateOf(false) }
     val viewport = LocalPageScroll.current
-    LaunchedEffect(mode,character,reminders,updates,api,health) { viewport?.scrollTo(0) }
+    LaunchedEffect(mode,character,reminders,updates,api,health,lan) { viewport?.scrollTo(0) }
+    if (lan) {
+        BackHandler { lan = false }
+        LanPanel(vm) { lan = false }
+        return
+    }
     if (health) {
         BackHandler { health = false }
         HealthPanel(vm) { health = false }
@@ -64,6 +70,12 @@ fun Mine(vm: LedgerViewModel, profile: Profile, settings: Settings, activities: 
         ApiPanel(vm, settings)
         return
     }
+    Panel(compact = true, glass = true) {
+        PreferenceLink(Mark.Book, "使用教程与功能指南", "跟着高亮走 ${GuideTargetId.entries.size} 步，随时重看", CoralInk,
+            Modifier.guideTarget(GuideTargetId.REPLAY)) {
+            vm.guide.replay()
+        }
+    }
     PermissionEntry(vm, openPermissions)
     Choices(listOf("偏好设置", "个人模型", "数据备份"), mode) { mode = it }
     when (mode) {
@@ -89,6 +101,14 @@ fun Mine(vm: LedgerViewModel, profile: Profile, settings: Settings, activities: 
             Panel(compact = true, glass = true) {
                 HealthLink(vm) { health = true }
                 HorizontalDivider(color = Border)
+                val link by vm.phoneSync.state.collectAsStateWithLifecycle()
+                PreferenceLink(Mark.Share, "电脑同步", when {
+                    link.invalid -> "配对信息需要重置"
+                    link.address == null -> "局域网加密直连 · 与 Windows 电脑配对"
+                    link.automatic -> "已配对 · 前台自动同步"
+                    else -> "已配对 · 手动增量同步"
+                }, BlueInk) { lan = true }
+                HorizontalDivider(color = Border)
                 PreferenceLink(Mark.Bell, "通知与自动复盘", "权限体检、定时封账和通知胶囊", CoralInk) { reminders = true }
                 HorizontalDivider(color = Border)
                 PreferenceLink(Mark.Bubble, "${name}人设与记忆", "头像、官方预设、分享或导入配方", BlueInk) { character = true }
@@ -96,9 +116,10 @@ fun Mine(vm: LedgerViewModel, profile: Profile, settings: Settings, activities: 
                     Text("生成气泡时会向所选模型发送人设、记忆、精力区间和主要活动。",color=Sub,fontSize=12.sp)
                 HorizontalDivider(color = Border)
                 PreferenceLink(Mark.Sliders, "活动管理", "已置顶 ${activities.count { it.isPinnedQuick }} / 6 · 排序、编辑和归档",
-                    MintInk,manage)
+                    MintInk, open = manage)
                 HorizontalDivider(color = Border)
-                PreferenceLink(Mark.Phone,"自动采集与规则","屏幕时间、应用规则和睡眠识别",BlueInk,openCollection)
+                PreferenceLink(Mark.Phone, "自动采集与规则", "屏幕时间、应用规则和睡眠识别", BlueInk,
+                    Modifier.guideTarget(GuideTargetId.RULES), openCollection)
             }
             Panel(compact = true, glass = true) {
                 PreferenceLink(Mark.Star,"API 设置",if (settings.hasKey)
@@ -123,13 +144,14 @@ internal fun HealthLink(vm: LedgerViewModel, open: () -> Unit) {
         prefs.connect -> "已选 ${prefs.metrics.size} 项 · 近 ${prefs.days} 天 · ${prefs.exercise.label}"
         prefs.counter -> "手机计步 · 可接入健康连接"
         else -> "睡眠、步数和手表运动 · 可选接入"
-    }, MintInk, open)
+    }, MintInk, Modifier.guideTarget(GuideTargetId.HEALTH), open)
 }
 
 @Composable
-private fun PreferenceLink(mark: Mark, title: String, subtitle: String, accent: Color, open: () -> Unit) {
+private fun PreferenceLink(mark: Mark, title: String, subtitle: String, accent: Color,
+                           modifier: Modifier = Modifier, open: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Row(Modifier.fillMaxWidth().pressDepth(source,.98f).clip(CardShape)
+    Row(modifier.fillMaxWidth().pressDepth(source,.98f).clip(CardShape)
         .clickable(interactionSource=source,indication=null,onClick=open)
         .padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(10.dp)) {

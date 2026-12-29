@@ -43,27 +43,38 @@ import kotlin.math.roundToInt
 @Composable
 fun Home(vm: LedgerViewModel, activities: List<Activity>, cutoff: Int, bubble: Boolean,
          onEdit: (EnergyLog) -> Unit, review: () -> Unit, add: () -> Unit, manage: (String?) -> Unit) {
-    val date by vm.date.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
-    val day by vm.daily.collectAsStateWithLifecycle()
-    val rules by vm.rules.collectAsStateWithLifecycle()
+    val guided = LocalGuideAnchors.current != null
+    val date = if (guided) today else vm.date.collectAsStateWithLifecycle().value
     val zone = ZoneId.systemDefault()
-    val rows by key(date, zone) {
-        remember(vm, date, zone) {
-            vm.dao.observeDashboard(date.toString(), date.atStartOfDay(zone).toInstant().toEpochMilli(),
-                date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
-        }.collectAsStateWithLifecycle(initialValue = null)
+    // Dispose all date-bound nodes together. The dashboard can temporarily have no rows while
+    // Room is switching days, so moving separate keyed subscriptions leaves a stale child list.
+    key(date, zone) {
+        HomeDay(vm, activities, cutoff, bubble, onEdit, review, add, manage, today, date, zone, guided)
     }
-    val visits by key(date, zone) {
-        remember(vm, date, zone) {
-            vm.dao.observeVisits(date.toString(), date.atStartOfDay(zone).toInstant().toEpochMilli(),
-                date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
-        }.collectAsStateWithLifecycle(emptyList())
-    }
-    val sessions by key(date) {
-        remember(vm, date) { vm.dao.observeSleepSessions(date.toString()) }
-            .collectAsStateWithLifecycle(emptyList())
-    }
+}
+
+@Composable
+private fun HomeDay(vm: LedgerViewModel, activities: List<Activity>, cutoff: Int, bubble: Boolean,
+                    onEdit: (EnergyLog) -> Unit, review: () -> Unit, add: () -> Unit, manage: (String?) -> Unit,
+                    today: LocalDate, date: LocalDate, zone: ZoneId, guided: Boolean) {
+    // A tour can start on a historical day. Never change the user's date or its shared flows.
+    val day = if (guided) {
+        val actual by remember(vm, date) { vm.dao.observeDay(date.toString()) }
+            .collectAsStateWithLifecycle(initialValue = null)
+        actual ?: DailyState(date.toString())
+    } else vm.daily.collectAsStateWithLifecycle().value
+    val rules by vm.rules.collectAsStateWithLifecycle()
+    val rows by remember(vm, date, zone) {
+        vm.dao.observeDashboard(date.toString(), date.atStartOfDay(zone).toInstant().toEpochMilli(),
+            date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val visits by remember(vm, date, zone) {
+        vm.dao.observeVisits(date.toString(), date.atStartOfDay(zone).toInstant().toEpochMilli(),
+            date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+    }.collectAsStateWithLifecycle(emptyList())
+    val sessions by remember(vm, date) { vm.dao.observeSleepSessions(date.toString()) }
+        .collectAsStateWithLifecycle(emptyList())
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.clip(CardShape).clickable {
@@ -80,7 +91,7 @@ fun Home(vm: LedgerViewModel, activities: List<Activity>, cutoff: Int, bubble: B
         Text(clockText(cutoff) + " 日切", Modifier.glass(CircleShape)
             .padding(horizontal = 10.dp, vertical = 5.dp), color = Sub, fontSize = 12.sp)
     }
-    if (bubble && today == date) WarmBanner(vm, today, review)
+    if (bubble && today == date && !guided) WarmBanner(vm, today, review)
     val timeline = rows ?: return
     if (day.logicalDate != date.toString()) return
     val logs = remember(timeline, date) { timeline.filter { it.logicalDate == date.toString() } }
@@ -171,7 +182,7 @@ private fun QuickPad(pins: List<Activity>, add: () -> Unit, manage: (String?) ->
                      state: TaskState<Posted>, save: (Draft) -> Unit) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val current = pins.find { it.id == selected }
-    Panel(compact = true, glass = true) {
+    Panel(Modifier.guideTarget(GuideTargetId.QUICK), compact = true, glass = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("快速记一笔", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))

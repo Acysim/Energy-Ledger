@@ -29,9 +29,16 @@ internal data class HealthPrefs(
     val days: Int = 7,
     val exercise: ExerciseMode = ExerciseMode.ASK,
     val sleepGoal: Int = 450,
+    val watchFirst: Boolean = true,
 ) {
     init { require(days in setOf(7, 14) && sleepGoal in 300..600) }
     val active get() = (connect && metrics.isNotEmpty()) || (counter && Metric.STEPS in metrics)
+}
+
+/** These values live only for the current read. Never add them to a persisted entity or receipt. */
+internal enum class HealthOriginTier(val priority: Int) {
+    WATCH(2), WEARABLE_APP(1), OTHER(0), PHONE(-1);
+    val isWatchPreferred get() = this == WATCH || this == WEARABLE_APP
 }
 
 internal enum class HealthService { AVAILABLE, UPDATE_REQUIRED, UNAVAILABLE }
@@ -48,12 +55,14 @@ internal data class HealthAccess(
         if (background && !(prefs.background && supportsBackground && backgroundGranted)) return emptySet()
         return prefs.metrics intersect grants
     }
-    fun useCounter(prefs: HealthPrefs) = prefs.counter && Metric.STEPS in prefs.metrics &&
-        hasCounter && counterGranted && Metric.STEPS !in readable(prefs, false)
+    fun useCounter(prefs: HealthPrefs, emptyDay: Boolean = false) =
+        prefs.counter && Metric.STEPS in prefs.metrics && hasCounter && counterGranted &&
+            (emptyDay || Metric.STEPS !in readable(prefs, false))
 }
 
 internal data class HealthWindow(
-    val now: Long, val cutoff: Int, val days: Int, val zone: ZoneId = ZoneId.systemDefault()
+    val now: Long, val cutoff: Int, val days: Int, val zone: ZoneId = ZoneId.systemDefault(),
+    val watchFirst: Boolean = true,
 ) {
     fun local(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime()
     fun day(at: Long) = EnergyEngine.logicalDate(local(at), cutoff)
@@ -68,6 +77,7 @@ internal data class HealthWindow(
 internal data class HealthNight(
     val id: String, val start: Long, val end: Long,
     val deep: Int? = null, val light: Int? = null, val rem: Int? = null, val awake: Int? = null,
+    val priority: Int = 0,
 ) {
     val minutes get() = ((end - start) / MINUTE_MS).toInt() - (awake ?: 0)
     fun valid(now: Long): Boolean {
@@ -89,16 +99,34 @@ internal data class HealthBatch(
     val measures: Map<LocalDate, Measures> = emptyMap(),
     val nextToken: String? = null,
     val failed: Boolean = false,
+    // The durable Workout format is shared with v7. Only this in-memory batch knows priority.
+    val exercisePriorities: Map<Workout, Int> = emptyMap(),
 ) {
     fun mainNights(window: HealthWindow) = nights.asSequence().filter { it.valid(window.now) }
         .groupBy { window.morning(it.start, it.end) }.mapValues { (_, list) ->
-            list.maxWith(compareBy<HealthNight> { it.minutes }.thenBy { it.deep ?: -1 }.thenBy { it.id })
+            if (window.watchFirst) list.maxWith(compareBy<HealthNight> { it.priority }
+                .thenBy { it.deep != null }.thenBy { it.minutes }.thenBy { it.id })
+            else list.maxWith(compareBy<HealthNight> { it.minutes }.thenBy { it.deep ?: -1 }.thenBy { it.id })
         }
+
     fun exercisesByDay(window: HealthWindow) = exercises.asSequence()
         .filter { it.start >= window.since && it.end <= window.now && runCatching { it.validate() }.isSuccess }
-        .sortedWith(compareByDescending<Workout> { it.minutes }.thenBy { it.id })
+        .sortedWith(compareByDescending<Workout> { if (window.watchFirst) exercisePriorities[it] ?: 0 else 0 }
+            .thenByDescending { it.minutes }.thenBy { it.id })
         .distinctBy { it.id }.distinctBy { it.start to it.end }
-        .sortedBy { it.start }.groupBy { window.day(it.start) }
+        .groupBy { window.day(it.start) }.mapValues { (_, ordered) ->
+            val kept = mutableListOf<Workout>()
+            for (next in ordered) {
+                if (!window.watchFirst || kept.none { sameWorkout(it, next) }) kept += next
+            }
+            kept.sortedBy { it.start }
+        }
+}
+
+/** Time overlap is evaluated on original intervals, never rounded duration labels. */
+internal fun sameWorkout(a: Workout, b: Workout): Boolean {
+    val overlap = minOf(a.end, b.end) - maxOf(a.start, b.start)
+    return overlap > 0 && (overlap >= 5 * MINUTE_MS || overlap * 2 >= minOf(a.end - a.start, b.end - b.start))
 }
 
 internal data class CounterReading(val total: Long, val boot: Long)
@@ -156,7 +184,7 @@ internal fun bodyWeek(all: List<HealthSnapshot>, end: LocalDate, goal: Int = 450
         steps.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
         rows.takeIf { list -> list.any { it.exerciseJson != null } }?.sumOf { it.workouts().size },
         resting, baseline { it.heartBpm }, baseline { it.hrvMs },
-        if (resting != null && today?.restingBpm != null) (today.restingBpm - resting).roundToInt() else null,
+        if (resting != null && today?.restingBpm != null) (requireNotNull(today.restingBpm) - resting).roundToInt() else null,
         (today?.sleepMin ?: goal) < goal && (yesterday?.sleepMin ?: goal) < goal)
 }
 

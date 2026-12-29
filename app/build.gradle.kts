@@ -1,6 +1,4 @@
 import java.util.Properties
-import java.util.jar.JarOutputStream
-import java.util.jar.Manifest
 
 plugins {
     id("com.android.application")
@@ -18,8 +16,8 @@ android {
         resValue("string", "ledger_package", "com.energy.ledger")
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "3.0"
+        versionCode = 17
+        versionName = "3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -77,6 +75,7 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
+    implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")
@@ -105,21 +104,4 @@ dependencies {
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
-}
-
-// Windows JDK reads @argfiles in the system code page. Use ASCII file URIs
-// in a manifest so a UTF-8 project directory works even on legacy locales.
-if (System.getProperty("os.name").startsWith("Windows") && projectDir.path.any { it.code > 127 }) {
-    tasks.withType<Test>().configureEach {
-        doFirst {
-            val pathJar = File(System.getProperty("java.io.tmpdir"), "ledger-${projectDir.path.hashCode()}-$name.jar")
-            val manifest = Manifest()
-            manifest.mainAttributes.putValue("Manifest-Version", "1.0")
-            manifest.mainAttributes.putValue("Class-Path", classpath.files.joinToString(" ") {
-                it.toURI().toASCIIString()
-            })
-            JarOutputStream(pathJar.outputStream(), manifest).close()
-            classpath = files(pathJar)
-        }
-    }
 }

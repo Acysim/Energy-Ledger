@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.energy.ledger.data.*
+import com.energy.ledger.domain.PresenceKeys
 
 @Composable
 fun CollectionPanel(vm: LedgerViewModel, close: (() -> Unit)? = null, openPermissions: () -> Unit) {
@@ -56,7 +57,10 @@ fun CollectionPanel(vm: LedgerViewModel, close: (() -> Unit)? = null, openPermis
         return
     }
     if (close != null) TextButton(onClick = close) { Text("‹  返回偏好设置") }
-    Panel(compact = true, glass = true) { HealthLink(vm) { health = true } }
+    Panel(compact = true, glass = true) {
+        HealthLink(vm) { health = true }
+        TextButton({ vm.guide.replay(GuideTargetId.RHYTHM) }) { Text("查看自动记账教程", color = BlueInk) }
+    }
     val collector = vm.collector
     val problem by CollectionDiagnostics.last.collectAsStateWithLifecycle()
     problem?.let { details ->
@@ -128,11 +132,12 @@ fun CollectionPanel(vm: LedgerViewModel, close: (() -> Unit)? = null, openPermis
         sleepEditor = false
         if (it != prefs) sync(it)
     }
+    PresencePanel(vm, granted)
     RuleList(vm, openPermissions)
 }
 
 @Composable
-private fun CollectionSwitch(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+internal fun CollectionSwitch(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Switch, change).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 15.sp)
@@ -190,12 +195,9 @@ private fun RuleList(vm: LedgerViewModel, openPermissions: () -> Unit) {
     val self = LocalContext.current.packageName
     Panel(Modifier.clickable { expanded = true }, compact = true) {
         SectionTitle("App 规则管理", "已配置 ${rules.count { it.packageName != self }} 项  ›")
-        Text("搜索本机应用，设置每小时点数、导入门槛和关联活动。", fontSize = 13.sp, color = Sub)
+        Text("管理手机、电脑、网页和媒体规则。可添加站点、设置时长门槛和每小时点数。", fontSize = 13.sp, color = Sub)
     }
-    if (expanded) Dialog(onDismissRequest = { expanded = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        RulePicker(vm, rules, openPermissions) { expanded = false }
-    }
+    if (expanded) RulePicker(vm, rules, openPermissions) { expanded = false }
 }
 
 @Composable
@@ -210,71 +212,113 @@ private fun RulePicker(vm: LedgerViewModel, rules: List<AppEnergyRule>, openPerm
             scan = catalog.scan(withContext(Dispatchers.IO) { vm.collector.granted() }, configured)
         }
     }
-    val apps = remember(scan, rules) { scan?.merge(context.packageName, rules).orEmpty() }
+    val apps = remember(scan, rules) {
+        val stored = scan?.merge(context.packageName, rules).orEmpty()
+        val keys = stored.mapTo(hashSetOf()) { it.pkg }
+        stored + PresenceKeys.suggestions.filterNot { it in keys }.map { CatalogApp(it, null, null, null) }
+    }
     // Include archived codes when reserving a unique fallback name and ID for the editor.
     val activities = remember(vm) { vm.ledger.catalog.observeAll() }
         .collectAsStateWithLifecycle(initialValue = null).value ?: return
     val defaults = remember(activities) { AppRuleDefaults(activities) }
     val newOther = defaults.other.takeIf { other -> activities.none { it.id == other.id } }
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(AppFilter.INSTALLED) }
+    var filter by rememberSaveable { mutableStateOf(AppFilter.ALL) }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
+    var newSite by rememberSaveable { mutableStateOf(false) }
+    var revealSite by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = remember(apps, filter, query) {
-        val search = query.trim()
-        val matches = apps.filter { it.matches(filter, search) }
+        val matches = apps.filter { it.matches(filter, query.trim()) }
         if (filter == AppFilter.RECENT) matches.sortedByDescending { it.lastUsed } else matches
     }
     val list = rememberLazyListState()
     LaunchedEffect(query, filter) { list.scrollToItem(0) }
+    // Room inserts a new site above the first suggested site. LazyColumn otherwise keeps the
+    // previous first visible key anchored and hides the row the user just saved.
+    LaunchedEffect(revealSite, shown, editor) {
+        val target = revealSite ?: return@LaunchedEffect
+        if (editor != null) return@LaunchedEffect
+        val index = shown.indexOfFirst { it.pkg == target && it.rule != null }
+        if (index >= 0) {
+            list.scrollToItem(index)
+            revealSite = null
+        }
+    }
     fun change(rule: AppEnergyRule) {
         val create = newOther?.id == rule.mappedActivityId
-        vm.runAction { vm.ledger.updateRule(rule, createFallback = create) }
+        vm.runAction {
+            vm.ledger.updateRule(rule, createFallback = create)
+            vm.scheduleRuleSync()
+        }
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
-        .imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = close) { Icon(Icons.Default.Close, "关闭规则管理") }
-            Text("App 规则管理", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            if (scan != null) Text("${shown.size} 个应用", color = Sub, fontSize = 13.sp)
-        }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CardShape,
-            placeholder = { Text("搜索应用名称或包名") },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "清空搜索") }
-            })
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AppFilter.entries.forEach { option ->
-                FilterChip(filter == option, { filter = option }, label = { Text(option.title, fontSize = 13.sp) })
+    // Keep the existing list window alive behind the bounded form. Rebuilding it on every save
+    // needlessly transfers focus via the activity and redraws all visible rows.
+    Dialog(onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
+            .imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = close) { Icon(Icons.Default.Close, "关闭规则管理") }
+                Text("App 规则管理", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                TextButton({ newSite = true }) { Text("＋ 新增站点", color = BlueInk) }
             }
-        }
-        if (scan == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("正在读取本机应用…", color = Sub, fontSize = 13.sp)
-        } else if (filter == AppFilter.RECENT && scan?.recent == null) {
-            Text("无法读取近期使用记录，请检查系统使用情况访问权限。仍可设置已安装应用。", color = Sub, fontSize = 13.sp)
-            TextButton(onClick = openPermissions) { Text("权限与后台保活中心  ›") }
-        } else {
-            val hint = when {
-                scan?.partial == true -> "系统限制了应用列表，部分应用可能不可见。"
-                filter == AppFilter.RECENT -> "近 7 天使用过的应用，按最近使用时间排列。"
-                else -> "点名称调整规则。未配置的应用显示建议点数。"
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CardShape,
+                placeholder = { Text("搜索应用、域名或程序名") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "清空搜索") }
+                })
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppFilter.entries.forEach { option ->
+                    FilterChip(filter == option, { filter = option },
+                        label = { Text(option.title, fontSize = 13.sp) })
+                }
             }
-            Text(hint, color = Sub, fontSize = 13.sp)
-            if (shown.isEmpty()) Text("没有匹配的应用", Modifier.padding(vertical = 24.dp), color = Sub)
-            LazyColumn(Modifier.weight(1f), state = list) {
-                items(shown, key = { it.pkg }) { app ->
-                    val rule = remember(app, defaults) { app.editable(defaults) }
-                    RuleRow(catalog, rule, app.rule != null, edit = { editor = app.pkg }, change = ::change)
-                    HorizontalDivider(color = Border)
+            if (scan == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("正在读取本机应用…", color = Sub, fontSize = 13.sp)
+            } else if (filter == AppFilter.RECENT && scan?.recent == null) {
+                Text("无法读取近期使用记录，请检查系统使用情况访问权限。仍可设置已安装应用。", color = Sub, fontSize = 13.sp)
+                TextButton(onClick = openPermissions) { Text("权限与后台保活中心  ›") }
+            } else {
+                val hint = when {
+                    filter == AppFilter.PC -> "配对同步后，在这里编辑电脑规则。下次同步时带回电脑。"
+                    filter == AppFilter.WEB -> "点站点改规则。匹配域名及其子域名，子域名有单独规则时优先。"
+                    filter == AppFilter.MEDIA -> "只在播放器实际播放时累计，切歌不另起一笔。"
+                    filter == AppFilter.GAME -> "游戏优先时，后台音乐不会重复入账。"
+                    scan?.partial == true -> "系统限制了应用列表，部分应用可能不可见。"
+                    filter == AppFilter.RECENT -> "近 7 天使用过的应用，按最近使用时间排列。"
+                    else -> "点名称调整规则。未配置的应用显示建议点数。"
+                }
+                Text(hint, color = Sub, fontSize = 13.sp)
+                if (shown.isEmpty()) Text("没有匹配的应用", Modifier.padding(vertical = 24.dp), color = Sub)
+                LazyColumn(Modifier.weight(1f), state = list) {
+                    items(shown, key = { it.pkg }) { app ->
+                        val rule = remember(app, defaults) { app.editable(defaults) }
+                        RuleRow(catalog, rule, app.rule != null, edit = { editor = app.pkg }, change = ::change)
+                        HorizontalDivider(color = Border)
+                    }
                 }
             }
         }
     }
-    apps.firstOrNull { it.pkg == editor }?.let { app ->
+    if (newSite) SiteInput({ newSite = false }) { host ->
+        newSite = false
+        filter = AppFilter.WEB
+        query = ""
+        editor = "web:$host"
+    }
+    editor?.let { pkg ->
+        val app = apps.firstOrNull { it.pkg == pkg } ?: if (pkg.startsWith("web:"))
+            CatalogApp(pkg, null, null, null) else {
+            // The app may have disappeared while a previously saved dialog was being recreated.
+            LaunchedEffect(scan, rules) { if (scan != null) editor = null }
+            return@let
+        }
         key(app.pkg) {
             val options = activities.filterNot { it.protectedSleep || it.isArchived } + listOfNotNull(newOther)
             RuleEditor(app.editable(defaults), options, { editor = null }) {
+                if (pkg.startsWith("web:") && app.rule == null) revealSite = pkg
                 change(it)
                 editor = null
             }
@@ -291,21 +335,29 @@ private fun RuleRow(catalog: AppCatalog, rule: AppEnergyRule, configured: Boolea
         rule.defaultPolarity == "restore" -> 0
         else -> 1
     }
+    val badge = when {
+        rule.packageName.startsWith("win:") -> "电脑"
+        rule.packageName.startsWith("web:") -> "网页"
+        rule.packageName.startsWith("media:") -> "媒体"
+        rule.packageName.startsWith("game:") -> "游戏"
+        else -> null
+    }
     val icon by loadedState<ImageBitmap?>(null, catalog, rule.packageName) {
-        catalog.icon(rule.packageName)?.asImageBitmap()
+        if (badge != null) null else catalog.icon(rule.packageName)?.asImageBitmap()
     }
     Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(Sky),
             contentAlignment = Alignment.Center) {
-            icon?.let { Image(it, null, Modifier.fillMaxSize()) }
+            if (badge != null) Text(badge, fontSize = 11.sp, color = BlueInk, fontWeight = FontWeight.Bold)
+            else icon?.let { Image(it, null, Modifier.fillMaxSize()) }
                 ?: Text(rule.appLabel.take(1), fontWeight = FontWeight.Bold, color = Blue)
         }
         Column(Modifier.weight(1f).clickable(onClickLabel = "编辑${rule.appLabel}规则", onClick = edit)
             .heightIn(min = 48.dp), verticalArrangement = Arrangement.Center) {
             Text(rule.appLabel, fontWeight = FontWeight.Medium, fontSize = 14.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(rule.packageName, fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(rule.packageName.removePrefix("win:"), fontSize = 11.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val prefix = if (configured) "" else "建议 "
             Text("$prefix${number(rule.defaultRatePerHour)} 点/小时  ›", color = Sub, fontSize = 12.sp)
         }
@@ -331,6 +383,34 @@ private fun RuleRow(catalog: AppCatalog, rule: AppEnergyRule, configured: Boolea
     }
 }
 
+/** Use one bounded width for headings, editable fields and the horizontal preset list.
+ * The form scrolls independently of its actions, including when the keyboard is visible. */
+@Composable
+private fun RuleDialog(
+    onDismissRequest: () -> Unit,
+    title: @Composable () -> Unit,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit
+) {
+    Dialog(onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.imePadding().padding(16.dp).widthIn(max = 460.dp).fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp)).ambientCanvas().padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(color = Ink, fontWeight = FontWeight.Bold)) {
+                title()
+            }
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false), propagateMinConstraints = true) { text() }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                dismissButton()
+                confirmButton()
+            }
+        }
+    }
+}
+
 @Composable
 internal fun RuleEditor(
     rule: AppEnergyRule, activities: List<Activity>, dismiss: () -> Unit, save: (AppEnergyRule) -> Unit
@@ -346,13 +426,16 @@ internal fun RuleEditor(
     val hourly = rate.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
     val minimum = threshold.toIntOrNull()?.takeIf { it in 1..1440 }
     val stop = decay.toIntOrNull()?.takeIf { it in 1..1440 }
+    var ignored by rememberSaveable { mutableStateOf(rule.isIgnored || !rule.autoImportEnabled) }
     var restore by rememberSaveable { mutableStateOf(rule.defaultPolarity == "restore") }
-    AlertDialog(
+    RuleDialog(
         onDismissRequest = dismiss,
         title = { Text(rule.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(rule.packageName, fontSize = 12.sp, color = Sub)
+                Text(if (rule.packageName.startsWith("win:")) "电脑 · " + rule.packageName.removePrefix("win:")
+                    else rule.packageName, fontSize = 12.sp, color = Sub)
+                CollectionSwitch("忽略，不自动入账", ignored) { ignored = it }
                 Choices(listOf("消耗精力", "恢复精力"), if (restore) 1 else 0) { restore = it == 1 }
                 Box {
                     OutlinedButton({ menu = true }, Modifier.fillMaxWidth()) {
@@ -390,9 +473,37 @@ internal fun RuleEditor(
                     save(rule.copy(defaultPolarity = if (restore) "restore" else "drain", mappedActivityId = activityId, defaultRatePerHour = requireNotNull(hourly),
                         minThresholdMin = requireNotNull(minimum), defaultFeedbackTier = tier,
                         overtimeDecayMin = requireNotNull(stop),
-                        lateNightFlipDrain = flip))
+                        lateNightFlipDrain = flip, isIgnored = ignored, autoImportEnabled = !ignored))
                 }) { Text("保存规则") }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text("取消") } }
     )
+}
+
+@Composable
+private fun SiteInput(dismiss: () -> Unit, accept: (String) -> Unit) {
+    // Only a valid hostname is passed to the editor or a saved-state handle.
+    var host by remember { mutableStateOf("") }
+    var invalid by remember { mutableStateOf(false) }
+    val valid = if (invalid) null else PresenceKeys.domain(host.trim())
+    RuleDialog(onDismissRequest = dismiss, title = { Text("新增网页站点") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("只填域名。已有规则会直接打开编辑。", color = Sub, fontSize = 13.sp)
+                OutlinedTextField(host, { input ->
+                    invalid = input.length > 254 || input.any { it in ":/?#@%" || it.isWhitespace() }
+                    host = if (invalid) "" else input
+                }, Modifier.fillMaxWidth(), label = { Text("域名") }, placeholder = { Text("bilibili.com") },
+                    isError = invalid || host.isNotEmpty() && valid == null, singleLine = true, shape = CardShape,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                if (invalid) Text("请只填主机名，不要粘贴完整网址。", color = CoralInk, fontSize = 13.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PresenceKeys.sites.forEach { (site, preset) ->
+                        FilterChip(host == site, { host = site; invalid = false }, { Text(preset.title) })
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ valid?.let(accept) }, enabled = valid != null) { Text("设置规则") } },
+        dismissButton = { TextButton(dismiss) { Text("取消") } })
 }

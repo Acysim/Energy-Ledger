@@ -34,8 +34,10 @@ internal enum class PermissionChoice { SETTINGS, SKIP }
 internal class PermissionOnboarding(private val store: DataStore<Stored>) {
     private val seen = booleanPreferencesKey("has_seen_permission_onboarding")
 
+    suspend fun alreadySeen() = store.data.first()[seen] == true
+
     suspend fun shouldPrompt(readAccess: suspend () -> CoreAccess): Boolean {
-        if (store.data.first()[seen] == true) return false
+        if (alreadySeen()) return false
         if (readAccess().readyCount < 2) return true
         // A later revocation must not cause the first-launch prompt to appear.
         markSeen()

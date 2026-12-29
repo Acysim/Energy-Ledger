@@ -11,7 +11,7 @@ data class Signal(val at: Long, val kind: SignalKind, val pkg: String = "")
 data class Span(val pkg: String, val start: Long, val end: Long, val minutes: Int)
 data class Effect(val polarity: String, val points: Double)
 
-internal const val MINUTE_MS = 60_000L
+const val MINUTE_MS = 60_000L
 
 object ScreenEngine {
     private val ignored = setOf(
@@ -25,7 +25,8 @@ object ScreenEngine {
     private class Run(val pkg: String, val start: Long, var end: Long, var used: Long)
 
     /** Preserve millisecond boundaries, even for visits shorter than a minute. */
-    fun closedIntervals(events: List<Signal>, now: Long, excluded: Set<String> = emptySet()): List<Span> {
+    fun closedIntervals(events: List<Signal>, now: Long, excluded: Set<String> = emptySet(),
+                        onOpen: ((String, Long) -> Unit)? = null): List<Span> {
         val closed = mutableListOf<Span>()
         var foreground: Signal? = null
         var dark = false
@@ -55,6 +56,8 @@ object ScreenEngine {
             }
         }
         // The query end is not evidence of use. An open tail can close on the next poll.
+        foreground?.takeIf { it.pkg.isNotBlank() && it.pkg !in excluded && it.pkg !in ignored }
+            ?.let { onOpen?.invoke(it.pkg, it.at) }
         return closed.filterNot { it.pkg.isBlank() || it.pkg in ignored || it.pkg in excluded }
     }
 
