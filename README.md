@@ -10,11 +10,15 @@
 
 ---
 
-## 直接下载体验
+## Android 3.1
 
-- **安装包下载**：前往右侧 **[Releases](../../releases)** 下载最新 `.apk` 安装包（仅支持 **Android 8.0+**）。
-- **内置云更新与自动备份**：应用支持启动自动检查更新，有新版本时弹窗可选择 **「立即更新」** 或 **「忽略此版本」**；点击更新前会自动备份全量数据至手机下载目录，更新无忧。
-- **10 秒快速预览**：懒得从头录数据？安装后打开 `我的 → 演示与调试工具`，点击 **「填充 3 天演示数据」「模拟导入屏幕记录」「模拟昨晚睡眠」** 即可直接看完整效果。
+**[下载安卓正式版](https://github.com/Acysim/Energy-Ledger/releases/download/v3.1/EnergyLedger-v3.1-release.apk)** · [蓝奏云备用下载](https://wwbit.lanzoul.com/ivnyk4l62xah)（提取码 `6zsz`） · [3.1 更新日志](docs/Android-3.1.md) · [安卓源码](https://github.com/Acysim/Energy-Ledger/tree/v3.1) · [iOS 版本](https://github.com/Acysim/Energy-Ledger/releases/tag/v2.9.0)
+
+支持 Android 8.0 及以上。新用户可以跟着六步高亮学记账，老用户在「我的 → 使用教程与功能指南」随时重看。手表和手机同时计步时优先用手表。网页与听歌识别按需开启，游戏时后台音乐默认不重复记账。
+
+已安装安卓正式版的用户可在「我的 → 关于与云更新」检查更新，建议先导出 JSON 备份再覆盖安装。
+
+编译本次安卓版本请检出 [v3.1 标签](https://github.com/Acysim/Energy-Ledger/tree/v3.1)，其中包含 `:app` 和 `:core`。
 
 | 首页曲线与色带 | 2 步三档速记 | 提醒酱人设与记忆 | 4 段式深度复盘 |
 | :---: | :---: | :---: | :---: |
